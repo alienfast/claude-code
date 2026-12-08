@@ -12,7 +12,7 @@ anything either: every judgment call that session will face is answered in the d
 
 - `~/.claude/standards/issue-spec.md`: the opening (WHAT never HOW, and the site-enumeration exception), "The Problem is
   a story", "Canonical spec template", "Quality bar", "A requirement that departs from a written convention is a
-  decision", "Out of Scope bounds the deliverable" (the writing-discipline paragraph), "A success criterion that carries
+  decision", "Out of Scope bounds the deliverable" (the writing-discipline paragraphs), "A success criterion that carries
   its own pattern IS the gate", and the `simple`, `human` and `needs decision` label sections.
 - `~/.claude/skills/spec/SKILL.md`: Step 2 item 5 (a moved gate) and Step 3 (recommend, never a bare menu; how
   human-performed acts are routed). For a "Decide …" issue also `references/decision-grade.md`.

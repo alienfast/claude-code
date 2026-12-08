@@ -89,8 +89,10 @@ description without error.
 
 The body is the compact certifiable shape of [issue-spec.md](issue-spec.md): `## Problem` as a story with the
 measurements and `file:line` under `## Evidence`, `## Desired Outcome`, `## Success Criteria` as checkboxes, and an
-optional `## Boundaries` that excludes deliverables, never mechanisms, when the root cause is undiagnosed (`(decided:
-<who/why>)` only when relaying a human's recorded call; never author `(assumed)`). Optional is deliberate: issue-spec.md's
+optional `## Boundaries` that excludes deliverables, never mechanisms, whether or not the root cause is diagnosed (a
+mechanism-exclusion only relays a human's recorded call, marked `(decided: <who/why>)`; a hazard in the cause's fix is a
+criterion the body carries, never an exclusion; never author `(assumed)`; [issue-spec.md](issue-spec.md) § Out of Scope
+bounds the deliverable, never the evidence, the writing discipline). Optional is deliberate: issue-spec.md's
 quality bar exempts this shape from its Boundaries item while the outcome and criteria confine the deliverable to the one
 defect filed (§ Quality bar). The title carries no severity prefix
 and no routing word: the priority field carries the grade and the label carries the route. When a criterion cites a

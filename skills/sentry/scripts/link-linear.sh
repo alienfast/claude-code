@@ -44,14 +44,18 @@ existing="$(sentry api "issues/$gid/external-issues/" 2>/dev/null | jq -r '[.[]?
 pid="$(sentry api "projects/$org/$project/" 2>/dev/null | jq -r '.id // empty')"
 [ -n "$pid" ] || { echo "link-linear: cannot resolve project id for $target" >&2; exit 2; }
 
-inst="$(sentry api "organizations/$org/sentry-app-installations/" 2>/dev/null | jq -r '[.[]? | select(.app.slug == "linear" and .status == "installed")] | .[0].uuid // empty')"
+# The sentry-app-installation endpoints are served by the control host only: us.sentry.io answers them 404. CLI 0.51.0
+# resolves the org-scoped listing's relative path to that region host and the two uuid-keyed paths to sentry.io (measured
+# 2026-12-07), so only the listing failed; all three name the control host so none rests on how the CLI picks a host.
+control="https://sentry.io/api/0"
+inst="$(sentry api "$control/organizations/$org/sentry-app-installations/" 2>/dev/null | jq -r '[.[]? | select(.app.slug == "linear" and .status == "installed")] | .[0].uuid // empty')"
 [ -n "$inst" ] || { echo "link-linear: no installed 'linear' Sentry app on org $org — install Linear's Sentry integration (Settings → Integrations) first" >&2; exit 4; }
 
-luuid="$(sentry api "sentry-app-installations/$inst/external-requests/?uri=/hooks/sentry/issues/search&projectId=$pid&query=$lid" 2>/dev/null \
+luuid="$(sentry api "$control/sentry-app-installations/$inst/external-requests/?uri=/hooks/sentry/issues/search&projectId=$pid&query=$lid" 2>/dev/null \
   | jq -r --arg lid "$lid" '[.choices[]? | select(.[1] | startswith($lid + " "))] | .[0][0] // empty')"
 [ -n "$luuid" ] || { echo "link-linear: Linear's search hook returned no issue labelled '$lid …' — check the identifier, and that the Linear app can see that team" >&2; exit 5; }
 
-resp="$(sentry api "sentry-app-installations/$inst/external-issue-actions/" -X POST \
+resp="$(sentry api "$control/sentry-app-installations/$inst/external-issue-actions/" -X POST \
   -d "{\"groupId\":\"$gid\",\"action\":\"link\",\"uri\":\"/hooks/sentry/issues/link\",\"issueId\":\"$luuid\"}" 2>&1)"
 eid="$(printf '%s' "$resp" | jq -r '.id // empty' 2>/dev/null)"
 [ -n "$eid" ] || { echo "link-linear: link POST returned no record for $sid ↔ $lid: $resp" >&2; exit 6; }

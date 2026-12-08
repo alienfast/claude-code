@@ -47,6 +47,17 @@ Edit script.sh
 
 Git preserves history. We don't need file-based archaeology.
 
+**A one-time tool is deleted once its run is done**, with the entry point that drives it (a rake task, a script) and its
+specs. Nothing flags it: it has an entry point and passing specs, so a census of a column's readers or a rename's sites
+counts it as live, each later sweep pays to keep it working, and a spec that changes what it reads proposes migrating it
+(the mis-framed question in [problem-solving.md](problem-solving.md) § A workaround's premise can expire). A piece that
+gained a live caller moves to a home named for what it does; the rest goes. Whether the run is done is read from the
+tool's own header and the issue it ran under; where neither says, it is a question for the person who ran it. The absence
+of code callers answers nothing: an operator entry point's callers are people, so a caller grep comes back empty for a
+drift sweep, a recovery path and a finished cleanup alike. (2026-12-07, basefund BF-3601: a spec was about to move a
+finished duplicate-account worksheet tool onto a new predicate until the user said one-time tools are deleted after use;
+the deletion filing then listed as one-time two rake tasks whose own header calls them the drift-sweep and recovery path.)
+
 ### 4. No "Just In Case" Code
 
 ```typescript
