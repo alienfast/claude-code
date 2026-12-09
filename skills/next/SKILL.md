@@ -115,7 +115,8 @@ Narrate the script's stdout naturally — and **definitively**:
   suggestion.
 - Surface an `_EPIC-DRAINED: …_` note **verbatim** — under `epic:` the scope has nothing left the fleet can ship (only
   keeper-gated members remain and nothing is in flight): "the fleet is done with this epic until the keeper acts", with
-  the note's list as what to decide, certify or close. It arrives with the drained headline, not a hold.
+  the note's list as what to decide, certify or close — or land, for a member whose deferred merge is stuck in the merge
+  queue (`/merge-queue <ID>`), which is not in flight. It arrives with the drained headline, not a hold.
 - Surface a `_BACKLOG-FALLBACK: …_` note **verbatim** — the pick is Backlog work taken under the `backlog` opt-in while
   the column still holds work; never call the column drained around it. Under `epic:` it is the epic's own deferred
   work, taken by construction.
@@ -151,7 +152,8 @@ ordering falls through to Backlog and spends usage the gate forbids. So while th
 another person, every Backlog candidate (tiers 0 and 1 included — promote a Backlog reflection filing or self-assigned
 issue to Planned to run it first) is withheld and a `PLANNED-HOLD` note classifies each held issue: *pickable now*,
 *will release on its own* (every unresolved blocker in its chain is in flight or fleet-eligible), or *needs the keeper*
-(parked, uncertified under the filter, an epic to close, or blocked behind such an issue). Inherited-stage Backlog
+(parked, uncertified under the filter, an epic to close, or blocked behind such an issue or behind a started one whose
+deferred merge is stuck in the merge queue). Inherited-stage Backlog
 issues — blockers of Planned work — are Planned scope and stay pickable, so the gate cannot deadlock on them. A claim by
 another person is the one carve-out: that work is neither the fleet's nor the keeper's to drain. With nothing pickable,
 the caller **waits** — `/auto` ticks cheaply until a chain releases or the keeper acts — and never treats the hold as a

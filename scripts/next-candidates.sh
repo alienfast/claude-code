@@ -1025,8 +1025,9 @@ fi
 # An epic-scoped run ends once only keeper-gated members remain (keeper ruling 2026-10-14): the root epic holds the column until
 # its last child releases and /epic-prep promotes human-gated members beside it, so the team-style hold could only tick to the
 # deadline (2026-10-13: 11.7 session-hours across three sessions after the last ship). In flight is a started member that is not
-# In Review, stalled, human, needs decision or hold — chain_reason's reading of a started blocker, less its merge-queue clause:
-# a member whose deferred merge is stuck in the queue still counts in flight here. A landing can file certified
+# In Review, stalled, human, needs decision or hold, and whose deferred merge is not stuck in the queue — chain_reason's reading
+# of a started blocker. A stuck member lands only when a session or a person lands it, so waiting on it is the same tick to the
+# deadline; the drained note names it beside the keeper's, since its merge is what the run leaves owed. A landing can file certified
 # children, so the drain waits for it, and the in-flight line under the scope line names them on every scoped run so /auto can
 # hold on them when its only candidates are ones it already attempted. The verdict is reached only with nothing to pick: a
 # pickable member proves the scope is not drained whatever its column (a Backlog child of the Planned root inherits the stage and
@@ -1036,21 +1037,26 @@ epic_drained=0
 epic_drained_line=""
 inflight_json='[]'
 inflight_line=""
+stuck_members_json='[]'
 if [ -n "$root" ]; then
-  inflight_json=$(jq -c --argjson terminal "$TERMINAL_STATES" '
+  inflight_json=$(jq -c --argjson terminal "$TERMINAL_STATES" --argjson mqstuck "$mq_stuck_json" '
     [ .[] | select(.state_type == "started")
       | ((.state // "") | ascii_downcase) as $st
       | select((($terminal | map(ascii_downcase)) | index($st)) == null)
       | select(any((.labels // [])[]; (ascii_downcase | IN("stalled", "human", "needs decision", "hold"))) | not)
+      | select($mqstuck[.identifier] == null)
       | .identifier ] | sort' "$list_file")
+  stuck_members_json=$(jq -c --argjson mqstuck "$mq_stuck_json" '
+    [ .[] | select(.state_type == "started") | .identifier | select($mqstuck[.] != null)
+      | "\(.) [merge queue: \($mqstuck[.]) — /merge-queue \(.)]" ] | sort' "$list_file")
   if [ "$(printf '%s' "$inflight_json" | jq 'length')" -gt 0 ]; then
     inflight_line=$(printf '%s' "$inflight_json" | jq -r '"_In flight: \(length) member(s) — \(join(", ")). A landing can file certified children, so the scope is not drained while any is in flight._"')
   fi
 fi
 if [ -n "$root" ] && [ "$gate_closed" -eq 1 ] && [ "$(printf '%s' "$candidates_json" | jq 'length')" -eq 0 ]; then
-  verdict=$(printf '%s' "$held_json" | jq -r --argjson inflight "$inflight_json" --arg root "$root" '
+  verdict=$(printf '%s' "$held_json" | jq -r --argjson inflight "$inflight_json" --argjson stuck "$stuck_members_json" --arg root "$root" '
     [.[] | select(.kind == "releasing")] as $r
-    | [.[] | select(.kind == "keeper") | "\(.id) [\(.reason)]"] as $k
+    | ([.[] | select(.kind == "keeper") | "\(.id) [\(.reason)]"] + $stuck) as $k
     | if (($r | length) > 0) or (($inflight | length) > 0) then "hold"
       else
         "drained _EPIC-DRAINED: epic \($root) has nothing left the fleet can ship — \($k | length) member(s) need the keeper (\($k | join(", "))) and nothing is in flight. The run ends here; decide, certify or close them and relaunch._"

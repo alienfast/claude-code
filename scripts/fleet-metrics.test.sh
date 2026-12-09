@@ -3251,6 +3251,76 @@ ck "wakeup wait: a wakeup that fires hours late still clusters" "1" "$(q37 "len(
 ck "wakeup wait: the late group names both sessions" "['8aab5772', 'c5181d08']" "$(q37 "sorted(d['windows']['quota_stall_groups'][0]['runs'])")"
 ck "wakeup wait: the late group opens at the first arm's silence" "2026-11-26T07:34:14Z" "$(q37 "d['windows']['quota_stall_groups'][0]['quiet_at']")"
 
+# ---- 38. the main-loop cost of the no-pick iterations ----
+# One session, claude-opus-5-5 ($4 in / $8 cache write / $0.20 cache read / $20 out per Mtok): a shipping iteration, a loop-boundary
+# request before the next firing, a PLANNED-HOLD iteration (two requests, the first streamed over two rows of one message id), an
+# untagged no-pick iteration (two requests), a second shipping iteration, then a one-request BLOCKED-HOLD iteration. Only the
+# five requests of the three no-pick iterations are priced; the shipping iterations and the boundary request are the decoys.
+CKC="$WORK/checkoutc"
+mkdir -p "$CKC/tmp"
+git -C "$CKC" init -q 2>/dev/null
+MC="$(git -C "$CKC" rev-parse --show-toplevel | sed 's/[^A-Za-z0-9]/-/g')"
+mkdir -p "$WORK/projects/$MC"
+python3 - "$WORK/projects/$MC/c0c0c0c0-0000.jsonl" <<'MK_TICK_COST'
+import json, sys
+
+FIRING = "<command-message>loop</command-message>\n<command-name>/loop</command-name>\n<command-args>/auto</command-args>"
+rows = []
+
+def firing(t):
+    rows.append({"type": "user", "timestamp": f"2026-12-01T{t}Z", "message": {"role": "user", "content": FIRING}})
+
+def request(t, mid, usage, text):
+    rows.append({"type": "assistant", "timestamp": f"2026-12-01T{t}Z", "message": {
+        "role": "assistant", "id": mid, "model": "claude-opus-5-5", "usage": usage, "content": [{"type": "text", "text": text}]}})
+
+def use(inp, cw, cr, out):
+    return {"input_tokens": inp, "cache_creation_input_tokens": cw, "cache_read_input_tokens": cr, "output_tokens": out}
+
+firing("10:00:00")
+request("10:00:10", "msg_ship1a", use(1000, 50000, 500000, 500), "working TT-1")
+request("10:00:20", "msg_ship1b", use(1000, 50000, 500000, 400), "SHIPPED-MERGE: TT-1 done\nAUTO-CONTINUE: TT-1 shipped (SHIPPED-MERGE). 1/0/0/0 this run.")
+rows.append({"type": "user", "timestamp": "2026-12-01T10:05:00Z", "message": {"role": "user", "content": "Loop boundary: the previous /auto iteration ended."}})
+request("10:05:30", "msg_boundary", use(5, 90000, 0, 900), "compacting")
+firing("10:10:00")
+request("10:10:10", "msg_hold1", use(10, 20000, 200000, 200), "checking the pool")
+request("10:10:11", "msg_hold1", use(10, 20000, 200000, 300), "checking the pool")
+request("10:10:30", "msg_hold2", use(10, 8000, 240000, 100),
+        "AUTO-CONTINUE: no pick — PLANNED-HOLD: 3 issue(s) hold the gate. 1/0/0/0 this run; waiting.")
+firing("10:20:00")
+request("10:20:10", "msg_none1", use(20, 0, 320000, 150), "every candidate dropped")
+request("10:20:30", "msg_none2", use(20, 4000, 360000, 50),
+        "AUTO-CONTINUE: no pick — every candidate is a sibling's live worktree. 1/0/0/0 this run; waiting.")
+firing("10:30:00")
+request("10:30:10", "msg_ship2", use(1000, 50000, 500000, 500),
+        "SHIPPED-MERGE: TT-2 done\nAUTO-CONTINUE: TT-2 shipped (SHIPPED-MERGE). 2/0/0/0 this run.")
+firing("10:40:00")
+request("10:40:10", "msg_block", use(10, 12000, 280000, 80),
+        "AUTO-CONTINUE: no pick — BLOCKED-HOLD: 1 issue(s) hidden behind unresolved blockers. 2/0/0/0 this run; waiting.")
+with open(sys.argv[1], "w") as f:
+    f.write("".join(json.dumps(r) + "\n" for r in rows))
+MK_TICK_COST
+cat > "$CKC/tmp/auto-state-c0c0c0c0.json" <<'EOF'
+{"status": "halted", "reason": "t", "shipped": ["TT-1", "TT-2"], "canceled": [], "skipped": [], "failed": []}
+EOF
+JC="$WORK/outc.json"; MDC="$WORK/outc.md"
+qc() { python3 -c "import json,sys; d=json.load(open(sys.argv[1])); S={s['run_key']: s for s in d['sessions']}; print($1)" "$JC"; }
+CLAUDE_PROJECTS_DIR="$WORK/projects" "$SCRIPT" --checkout "$CKC" --sessions c0c0c0c0 --json > "$JC" 2>"$WORK/errc.log"; RCC=$?
+CLAUDE_PROJECTS_DIR="$WORK/projects" "$SCRIPT" --checkout "$CKC" --sessions c0c0c0c0 --no-record > "$MDC" 2>&1
+ck "tick cost: the analyzer completes" "0" "$RCC"
+ck "tick cost: three ticks, one untagged" "3 1" "$(qc "' '.join(str(S['c0c0c0c0']['no_pick'][k]) for k in ('ticks','untagged_ticks'))")"
+# Requests 5 (a message id is one request however many rows it streams over), output 300+100+150+50+80, dollars
+# (0.20404+0.002) + 0.11404 + 0.06708 + 0.10508 + 0.15364 — input, cache write at twice input, cache read and output each priced.
+ck "tick cost: the session counts only its no-pick iterations" "5 680 0.6459" \
+  "$(qc "' '.join(str(S['c0c0c0c0']['no_pick'][k]) for k in ('requests','output_tokens','est_cost_usd'))")"
+ck "tick cost: fleet roll-up" "5 680 0.6459" "$(qc "' '.join(str(d['no_pick'][k]) for k in ('requests','output_tokens','est_cost_usd'))")"
+ck "tick cost: history row" "5 680 0.65" "$(qc "' '.join(str(d['history'][-1][k]) for k in ('nopick_requests','nopick_output_tokens','nopick_est_cost_usd'))")"
+ck_has "tick cost: totals clause" "the no-pick ticks cost 5 main-loop requests, 680 output tokens, \$0.65 estimated" "$MDC"
+ck_has "tick cost: trend legend says hold ticks move \$/Mtok out" "and so do hold ticks, each a full /auto wake that ships nothing" "$MDC"
+ck_has "tick cost: trend legend points at the net-of-ticks figure" "read it net of the Totals line's no-pick tick cost" "$MDC"
+ck_lacks "tick cost: trend legend names no single driver" "names the driver" "$MDC"
+ck_lacks "tick cost: a fleet with no ticks has no clause" "the no-pick ticks cost" "$MD"
+
 echo
 echo "$PASS passed / $FAIL failed / $SKIP skipped"
 [ "$FAIL" -eq 0 ]

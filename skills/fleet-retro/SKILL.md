@@ -137,7 +137,7 @@ Eight gauges ride the same run and the retro reads all eight, not just the table
   session that died, which are a session fault.
 - **Headroom throttle** — session-hours parked by `/auto`'s headroom gate between picks (`throttled`, `thr%`).
 - **Mid-run holds** — session-hours in `PLANNED-HOLD` / `BLOCKED-HOLD` (`held`, `hold%`), beside idle%, never folded
-  into it.
+  into it; the Totals line prices every no-pick tick's main-loop requests, output tokens and dollars.
 - **Tests per shipped issue** — the net test declarations each ship added: rspec examples, vitest tests, story exports.
 - **Timeout ceiling** — the share of long main-loop foreground Bash calls that ran to the tool's 600s timeout
   (`ceiling`, `ceil%`): machine contention, read beside n.

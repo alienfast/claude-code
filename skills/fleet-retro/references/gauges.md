@@ -45,7 +45,8 @@ only what survives, which drops its review columns. The report's tail
 diffs the last six fleets. This is where drift lives: a cost-per-issue climb across consecutive fleets sits in
 individually saved reports that nothing compares. Read $/issue through its two factors — ktok/issue (work per issue) x
 $/Mtok out (context weight per unit of work) — before proposing levers, since they route differently (churn/specs vs
-boundary-compaction/model mix). `rewr%` is the effort-phase gauge: the share of the main loop's ledgered requests that
+boundary-compaction/model mix), and read `$/Mtok out` net of the hold ticks' cost first (Mid-run holds below).
+`rewr%` is the effort-phase gauge: the share of the main loop's ledgered requests that
 `mods/effort-phase` sent at a rewritten effort (its mechanical and polling lanes); read its direction beside $/issue and
 ktok/issue across fleets with the mod on, with finish-recover and review churn as the quality guard, and read the
 report's **Effort lanes** and **Spawn policy** lines (under Output tokens by agent type) for the lane split and the spawn
@@ -85,6 +86,15 @@ writes no ledger status): the `held` column per session (`hours (ticks)`), a cla
 the trend, and `holds` plus each session's `held` in the JSON. Beside idle%, never folded into it: idle% keys on the
 fleet's last ship, so a session held for hours while a sibling kept shipping is invisible to it; the part of a hold past
 a session's last ship sits in both, and the Pool exhausted line prints the overlap.
+
+The Totals line prices the ticks too — the main-loop requests, output tokens and estimated dollars of every iteration
+that ended `AUTO-CONTINUE: no pick`, hold-tagged or not — because a hold is not free: each tick is a full `/auto` wake
+of about eleven main-loop requests (2026-12-08: 309 ticks, 3,344 requests, $218.70 — a third of the fleet's cost,
+two-thirds of it cache writes). Read `$/Mtok out` and $/issue net of that figure before routing either at a context
+lever: that fleet's $130.87 was $106.74 without its ticks, while on the eight fleets before it the ticks were 0–5% of
+cost, so a `hold%` rise does not by itself explain a `$/Mtok out` rise (2026-11-21: `hold%` 0 to 32%, +$10.39, $1.89 of
+it ticks). The history row and the JSON `no_pick` object carry the same three figures (`nopick_requests`,
+`nopick_output_tokens`, `nopick_est_cost_usd` in the row).
 
 ## Tests per shipped issue
 

@@ -210,6 +210,11 @@ releases and the released issues' priorities as its worth:
 - Uncertified scope → `/spec`, **excluding claimed issues**: an assignee other than the viewer is a person's claim
   (`standards/linear-workflow.md`; the script's `claimed by <email>` rows) — one line, never a keeper action.
 - `human` work → do or re-scope; `solo` roots → the pre-fleet quiet window; `stalled` in-flight roots → resume or release.
+- `merge queue: <STATUS>` roots → a started issue whose deferred merge the drainer cannot land; `/merge-queue <ID>`
+  before launch, or its dependents sit behind it for the whole run.
+- `deploy-gated` rows → the issue waits on the release its row names, which no fleet performs: nothing to do but ship
+  that release, unless the row says no `blocks` edge names one (wire it or clear the label) or the project declares no
+  `LINEAR_DEPLOYED_STATES`. Never count one as runway.
 - `hold` (`on hold` rows) → the user's call alone: name what each held issue strands and ask whether the hold comes off
   (`linear-remove-label.sh <ID> hold`) or the issue leaves `Planned`. Never remove one as prep hygiene, and never apply one.
 - **Parked roots holding banked work** — a `needs decision`/`human` root whose preserved worktree carries verified

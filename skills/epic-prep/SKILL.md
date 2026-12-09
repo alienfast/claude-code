@@ -201,12 +201,14 @@ running `related` members side by side, take the count below it. State the bindi
 `Logins:` sentence, carry it into the report ahead of the launch command: each login it names is redone from a terminal
 before launch (`claude auth login` as that account, then `cswap add`), since a lapsed login is an account the cap
 already left out. The duration is the last `SHIP`
-time at the recommended count **plus two `HOURS-PER-ISSUE`**, rounded up to the next whole hour: an epic fleet ends
+time at the recommended count **plus three `HOURS-PER-ISSUE`**, rounded up to the next whole hour: an epic fleet ends
 itself on `EPIC-DRAINED`, so the deadline is only the upper bound and a long one costs nothing, while a tight one strands
 the chain's tail — the forecast is flat per issue (no member carries an estimate), its calibration is an average per
 issue and not a tail bound, and the 2026-11-03 BF-2982 fleet's 11h deadline (last forecast `SHIP` 10.3h) lost BF-3045
 when BF-3044 on the critical chain took 7.3h against the 2.58h assumed and landed 1.1h past the deadline, where no
-session may pick. An explicit `/fleet-launch <count>` remains the user's override.
+session may pick. The margin was two until the calibration stopped counting hold time (keeper ruling 2026-12-09): the
+figure fell to about 2.0h, and two of it no longer covered that 4.7h overrun. An explicit `/fleet-launch <count>`
+remains the user's override.
 
 **One PR or more.** List every `human` member that holds a non-`human`, non-`epic` member — directly or through other
 members, on the graph's `blocks` edges — and read its body for a step that needs the epic's code running outside a

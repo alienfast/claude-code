@@ -131,7 +131,19 @@ python3 "$SCRIPT" --fixture "$WORK/b.json" --me me@x.com --sessions 1 --horizon-
   --recommendation "$WORK/no-rec.json" --history "$WORK/hist.jsonl" > "$WORK/e.out" 2>&1
 # The path echoes back in whatever form the interpreter received it — on Git Bash that is the native spelling, so
 # compare through the same boundary the worktree scripts use rather than pinning the MSYS one.
-ck_has "E calibrated" "HOURS-PER-ISSUE: 3.75 (calibrated from 2 fleet runs in $(wt_path_native "$WORK/hist.jsonl"))" "$WORK/e.out"
+ck_has "E calibrated" "HOURS-PER-ISSUE: 3.75 (calibrated from 2 fleet runs in $(wt_path_native "$WORK/hist.jsonl"), hold time excluded)" "$WORK/e.out"
+# Hold time is no issue's cost: the no-pick gauge is subtracted where a row has it (6h worked / 2), the hold gauge where the
+# row predates it (8h / 2), nothing where it predates both (8h / 4), and a row that was held for its whole span is skipped
+# rather than read as a zero-hour issue. Counting held hours read the 2026-12-08 calibration at 3.12 h/issue against 2.01.
+cat > "$WORK/hist-hold.jsonl" <<'EOF'
+{"shipped":2,"session_hours":10,"nopick_session_hours":4,"hold_session_hours":1}
+{"shipped":2,"session_hours":10,"hold_session_hours":2}
+{"shipped":4,"session_hours":8}
+{"shipped":3,"session_hours":6,"nopick_session_hours":6,"hold_session_hours":6}
+EOF
+python3 "$SCRIPT" --fixture "$WORK/b.json" --me me@x.com --sessions 1 --horizon-h 12 --flat \
+  --recommendation "$WORK/no-rec.json" --history "$WORK/hist-hold.jsonl" > "$WORK/eh.out" 2>&1
+ck_has "E hold time excluded, the wholly held row skipped" "HOURS-PER-ISSUE: 3.0 (calibrated from 3 fleet runs in $(wt_path_native "$WORK/hist-hold.jsonl"), hold time excluded)" "$WORK/eh.out"
 rc=$(run "$WORK/b.json" "$WORK/f.out" --sessions 1 --horizon-h 12 --flat)
 ck "F default exit" 0 "$rc"
 ck_has "F default base" "HOURS-PER-ISSUE: 2.0 (default — no usable fleet history)" "$WORK/f.out"
@@ -384,6 +396,60 @@ rc=$(LINEAR_DEPLOYED_STATES= run "$WORK/v.json" "$WORK/vu.out" --sessions 2 --ho
 ck "VU exit" 0 "$rc"
 ck_has "VU no deployed states declared: every deploy-gated issue held" "est. 1 ship · 0 unreached · 4 stranded — pool 5 shippable of 10 certified" "$WORK/vu.out"
 ck_has "VU the reason says so" "STRANDED: TT-410 — blocked by TT-403 [Backlog] — deploy-gated — LINEAR_DEPLOYED_STATES is unset for this project" "$WORK/vu.out"
+
+# ---- Fixture W: a started blocker whose deferred merge is stuck in the queue never finishes inside the run, so its
+# ---- dependent is STRANDED instead of picked one mean duration in (2026-12-08: the forecast printed the dependent's PICK
+# ---- "unblocked by" a blocker that sat at NEEDS-GATE all night). The marker is merge-queue.sh's own shape; one still plainly
+# ---- queued is retried by the drainer and stays in flight, as does every started issue when no queue is read ----
+cat > "$WORK/w.json" <<'EOF'
+[
+ {"identifier":"TT-501","priority":2,"state":{"name":"In Progress","type":"started"},"assignee":{"email":"me@x.com"},"labels":{"nodes":[{"name":"specified"}]},"relations":{"nodes":[{"type":"blocks","relatedIssue":{"identifier":"TT-502"}}]}},
+ {"identifier":"TT-502","priority":2,"state":{"name":"Planned","type":"unstarted"},"labels":{"nodes":[{"name":"specified"}]},"relations":{"nodes":[]}},
+ {"identifier":"TT-503","priority":3,"state":{"name":"Planned","type":"unstarted"},"labels":{"nodes":[{"name":"specified"}]},"relations":{"nodes":[]}}
+]
+EOF
+mq_marker() { # mq_marker <needs_gate> <needs_resolution> <hard_failed>
+  mkdir -p "$WORK/mq"
+  cat > "$WORK/mq/tt-501.json" <<EOF
+{
+  "issue": "TT-501",
+  "wt_dir": "$WORK/repo/.claude/worktrees/tt-501",
+  "source_branch": "tuesday2",
+  "worktree_branch": "u/tt-501-open-blocker",
+  "message_file": "$WORK/repo/.claude/worktrees/tt-501/tmp/git-merge-msg-tt-501.md",
+  "repo_root": "$WORK/repo",
+  "enqueued_at": "2026-12-08T22:14:52Z",
+  "enqueued_epoch": 1796768092,
+  "last_attempt_at": "2026-12-08T22:40:34Z",
+  "last_attempt_epoch": 1796769634,
+  "attempts": 1,
+  "last_reason": "source merged cleanly into the worktree — the merged tree needs the project check gate in a session",
+  "needs_resolution": $2,
+  "needs_gate": $1,
+  "hard_failed": $3,
+  "notified_state": "needs_gate"
+}
+EOF
+}
+for spec in "true false false NEEDS-GATE" "true true false NEEDS-RESOLUTION" "true true true HARD-FAIL"; do
+  set -- $spec
+  mq_marker "$1" "$2" "$3"
+  rc=$(run "$WORK/w.json" "$WORK/w.out" --sessions 2 --horizon-h 12 --hours-per-issue 2 --flat --merge-queue "$WORK/mq")
+  ck "W $4 exit" 0 "$rc"
+  ck_has "W $4: the dependent is stranded, naming the queue" "STRANDED: TT-502 — blocked by TT-501 [In Progress] — merge queue: $4 — /merge-queue TT-501" "$WORK/w.out"
+  ck_lacks "W $4: the stuck blocker is not in flight" "INFLIGHT: TT-501" "$WORK/w.out"
+  ck_lacks "W $4: the dependent is never picked" "TT-502 → s" "$WORK/w.out"
+  ck_has "W $4: the forecast counts it stranded" "est. 1 ship · 0 unreached · 1 stranded" "$WORK/w.out"
+done
+mq_marker false false false
+rc=$(run "$WORK/w.json" "$WORK/wq.out" --sessions 2 --horizon-h 12 --hours-per-issue 2 --flat --merge-queue "$WORK/mq")
+ck "W queued exit" 0 "$rc"
+ck_has "W a plainly queued merge is still in flight" "INFLIGHT: TT-501 [In Progress] — assumed to finish ≈t=2.0h (outside the fleet)" "$WORK/wq.out"
+ck_has "W queued: the dependent follows it" "TT-502 → s1 (~2.0h) (unblocked by TT-501)" "$WORK/wq.out"
+mq_marker true false false
+rc=$(run "$WORK/w.json" "$WORK/wn.out" --sessions 2 --horizon-h 12 --hours-per-issue 2 --flat)
+ck "W no queue exit" 0 "$rc"
+ck_has "W a fixture run without --merge-queue reads no queue" "INFLIGHT: TT-501 [In Progress]" "$WORK/wn.out"
 
 # ---- THROTTLE-RISK reads the local 5h snapshot under HOME; a cswap landing (fleet-headroom.sh's verdict) turns it into
 # ROTATION, since the probe picks through a full window while another enrolled account has room. ----

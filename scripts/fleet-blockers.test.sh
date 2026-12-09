@@ -6,15 +6,21 @@
 # clean planned/in-flight roots NOT flagged) and FLEET-BLOCKED (the gate labels — human /
 # needs decision / solo / hold / stalled — Triage by TYPE so a renamed "Inbox" still classifies,
 # uncertified blockers, clean and in-flight blockers NOT flagged, non-candidate blocked sides
-# skipped in edges but surfaced in FOCUS, and NO bulk in-Backlog promotion advice). The
+# skipped in edges but surfaced in FOCUS, and NO bulk in-Backlog promotion advice), plus the two
+# gates taken from next-candidates.sh: the `deploy-gated` hold and a started blocker whose deferred
+# merge is stuck in the merge queue. The
 # summary/verdict lines make an empty result distinguishable from a broken run. linear-cli is a
 # PATH shim; HOME is an empty dir so the script's cargo-bin PATH prepend cannot resurrect the
-# real CLI.
+# real CLI. Every run starts in a scratch git repo: the script reads the merge queue of the
+# checkout it is run from, which would otherwise be whichever one the suite was launched in.
 set -uo pipefail
 
 SCRIPT="$(cd "$(dirname "$0")" && pwd)/fleet-blockers.sh"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
+REPO="$WORK/repo"
+git init -q "$REPO" && cd "$REPO" || { echo "FAIL: could not create the scratch repo"; exit 1; }
+unset LINEAR_DEPLOYED_STATES
 PASS=0 FAIL=0
 
 ck() { # ck <label> <expected> <actual>
@@ -94,20 +100,20 @@ gnode TT-51 Planned unstarted '[{"name":"specified"}]' '[]' '[{"type":"blocks","
 gnode TT-52 Backlog backlog '[{"name":"specified"},{"name":"needs decision"}]' '[]' '[{"type":"blocks","relatedIssue":{"identifier":"TT-51"}}]' '[]'
 gnode TT-20 Planned unstarted '[{"name":"specified"}]' '[]' '[]' '[]'
 
-# The graph walk's query is the only one carrying `inverseRelations` — matched FIRST, since it also
-# carries `labels` like the team page.
+# The graph walk's query is the one that names an issue (`-v id=`) — told apart by that variable,
+# since the team page carries `labels` and `inverseRelations` too.
 cat > "$WORK/bin/linear-cli" <<EOF
 #!/bin/bash
 FIX="$FIX"
 if [ "\${1:-}" != "api" ]; then exit 0; fi
 q="\${@: -1}"
+id=""; for a in "\$@"; do case "\$a" in id=*) id="\${a#id=}" ;; esac; done
 case "\$q" in
   *viewer*) printf '%s' '{"data":{"viewer":{"email":"keeper@test"}}}' ;;
   *inverseRelations*)
-    id=""; for a in "\$@"; do case "\$a" in id=*) id="\${a#id=}" ;; esac; done
-    if [ -f "\$FIX/node-\$id.json" ]; then cat "\$FIX/node-\$id.json"
+    if [ -z "\$id" ]; then cat "\$FIX/issues-page.json"
+    elif [ -f "\$FIX/node-\$id.json" ]; then cat "\$FIX/node-\$id.json"
     else printf '%s' '{"code":2,"details":[{"message":"Entity not found: Issue"}],"error":true}'; exit 2; fi ;;
-  *labels*) cat "\$FIX/issues-page.json" ;;
   *) printf '%s' '{"errors":[{"message":"unexpected query in test shim"}]}'; exit 1 ;;
 esac
 EOF
@@ -224,6 +230,88 @@ else
   PASS=$((PASS+1))
 fi
 ck_has "missing root named" "issue 'TT-404' not found" "$OUTR2.err"
+
+# ---- The two gates next-candidates.sh applies at pick time. Node shapes snapshotted from the live query on
+# ---- 2026-12-09: the fetch drops a Ready for Release blocker, so it reaches a node only through inverseRelations,
+# ---- beside `related` edges and already-deployed blockers that must not hold it. That day the audit counted three
+# ---- such held issues fleet-workable. TT-110 is the started blocker whose merge the queue marker below parks. ----
+cp "$FIX/issues-page.json" "$WORK/issues-page.keep"
+cat > "$FIX/issues-page.json" <<'EOF'
+{"data":{"issues":{"nodes":[
+ {"identifier":"TT-101","state":{"name":"Planned","type":"unstarted"},"labels":{"nodes":[{"name":"bug"},{"name":"specified"},{"name":"deploy-gated"}]},"relations":{"nodes":[]},"inverseRelations":{"nodes":[{"issue":{"identifier":"TT-190","state":{"name":"Ready for Release"}},"type":"blocks"}]}},
+ {"identifier":"TT-102","state":{"name":"Planned","type":"unstarted"},"labels":{"nodes":[{"name":"deploy-gated"},{"name":"specified"}]},"relations":{"nodes":[]},"inverseRelations":{"nodes":[{"issue":{"identifier":"TT-191","state":{"name":"Done"}},"type":"blocks"},{"issue":{"identifier":"TT-199","state":{"name":"Planned"}},"type":"related"}]}},
+ {"identifier":"TT-103","state":{"name":"Planned","type":"unstarted"},"labels":{"nodes":[{"name":"deploy-gated"},{"name":"specified"}]},"relations":{"nodes":[]},"inverseRelations":{"nodes":[{"issue":{"identifier":"TT-191","state":{"name":"Done"}},"type":"related"}]}},
+ {"identifier":"TT-104","state":{"name":"Planned","type":"unstarted"},"labels":{"nodes":[{"name":"deploy-gated"},{"name":"specified"}]},"relations":{"nodes":[{"type":"blocks","relatedIssue":{"identifier":"TT-105"}}]},"inverseRelations":{"nodes":[{"issue":{"identifier":"TT-192","state":{"name":"Ready for Release"}},"type":"blocks"},{"issue":{"identifier":"TT-191","state":{"name":"Done"}},"type":"blocks"}]}},
+ {"identifier":"TT-105","state":{"name":"Planned","type":"unstarted"},"labels":{"nodes":[{"name":"specified"}]},"relations":{"nodes":[]},"inverseRelations":{"nodes":[{"issue":{"identifier":"TT-104","state":{"name":"Planned"}},"type":"blocks"}]}},
+ {"identifier":"TT-106","state":{"name":"Planned","type":"unstarted"},"labels":{"nodes":[{"name":"deploy-gated"},{"name":"specified"}]},"relations":{"nodes":[]},"inverseRelations":{"nodes":[{"issue":{"identifier":"TT-193","state":{"name":"Ready for Release"}},"type":"blocks"},{"issue":{"identifier":"TT-107","state":{"name":"Planned"}},"type":"blocks"}]}},
+ {"identifier":"TT-107","state":{"name":"Planned","type":"unstarted"},"labels":{"nodes":[]},"relations":{"nodes":[{"type":"blocks","relatedIssue":{"identifier":"TT-106"}}]},"inverseRelations":{"nodes":[]}},
+ {"identifier":"TT-108","state":{"name":"Backlog","type":"backlog"},"labels":{"nodes":[{"name":"deploy-gated"},{"name":"specified"}]},"relations":{"nodes":[{"type":"blocks","relatedIssue":{"identifier":"TT-109"}}]},"inverseRelations":{"nodes":[{"issue":{"identifier":"TT-194","state":{"name":"Ready for Release"}},"type":"blocks"}]}},
+ {"identifier":"TT-109","state":{"name":"Planned","type":"unstarted"},"labels":{"nodes":[{"name":"specified"}]},"relations":{"nodes":[]},"inverseRelations":{"nodes":[{"issue":{"identifier":"TT-108","state":{"name":"Backlog"}},"type":"blocks"}]}},
+ {"identifier":"TT-110","state":{"name":"In Progress","type":"started"},"assignee":{"email":"keeper@test"},"labels":{"nodes":[{"name":"specified"}]},"relations":{"nodes":[{"type":"blocks","relatedIssue":{"identifier":"TT-111"}}]},"inverseRelations":{"nodes":[]}},
+ {"identifier":"TT-111","state":{"name":"Planned","type":"unstarted"},"labels":{"nodes":[{"name":"specified"}]},"relations":{"nodes":[]},"inverseRelations":{"nodes":[{"issue":{"identifier":"TT-110","state":{"name":"In Progress"}},"type":"blocks"}]}}
+],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}
+EOF
+mq_marker() { # mq_marker <needs_gate> <needs_resolution> <hard_failed> — merge-queue.sh's marker shape, for TT-110
+  mkdir -p "$REPO/.claude/merge-queue"
+  cat > "$REPO/.claude/merge-queue/tt-110.json" <<EOF
+{
+  "issue": "TT-110",
+  "wt_dir": "$REPO/.claude/worktrees/tt-110",
+  "source_branch": "tuesday2",
+  "worktree_branch": "u/tt-110-open-blocker",
+  "message_file": "$REPO/.claude/worktrees/tt-110/tmp/git-merge-msg-tt-110.md",
+  "repo_root": "$REPO",
+  "enqueued_at": "2026-12-08T22:14:52Z",
+  "enqueued_epoch": 1796768092,
+  "last_attempt_at": "2026-12-08T22:40:34Z",
+  "last_attempt_epoch": 1796769634,
+  "attempts": 1,
+  "last_reason": "source merged cleanly into the worktree — the merged tree needs the project check gate in a session",
+  "needs_resolution": $2,
+  "needs_gate": $1,
+  "hard_failed": $3,
+  "notified_state": "needs_gate"
+}
+EOF
+}
+drun() { # drun <outfile> <LINEAR_DEPLOYED_STATES>
+  HOME="$WORK/home" PATH="$WORK/bin:$PATH" LINEAR_DEPLOYED_STATES="$2" "$SCRIPT" --team TT > "$1" 2>"$1.err" \
+    || { echo "FAIL: gate run exited $?"; cat "$1.err"; exit 1; }
+}
+OUTD="$WORK/outd.txt"
+mq_marker true false false
+drun "$OUTD" "Done"
+ck "gates: only the deployed-blocker issue is workable, nothing drains" "FOCUS: 9 unstarted — 1 fleet-workable · 8 need keeper action · 0 draining on their own" "$(head -1 "$OUTD")"
+ck_has "deploy-gated behind Ready for Release is a keeper action" "FOCUS-ACTION: TT-101 [Planned] — deploy-gated — waits on TT-190 reaching Done" "$OUTD"
+ck_lacks "every blocker deployed: no action row" "TT-102" "$OUTD"
+ck_has "a related edge names no release" "FOCUS-ACTION: TT-103 [Planned] — deploy-gated — no blocks edge names the release; add one or clear the label" "$OUTD"
+ck_has "one blocker short of deployed holds, the deployed one unnamed" "FOCUS-ROOT: TT-104 [Planned] — deploy-gated — waits on TT-192 reaching Done — unblocks TT-105" "$OUTD"
+ck_has "a deploy-held blocker strands its certified dependent" "TT-105 [Planned] blocked by TT-104 [Planned] — deploy-gated — waits on TT-192 reaching Done" "$OUTD"
+ck_lacks "a deploy-held dependent is skipped in edges" "TT-106 [Planned] blocked by" "$OUTD"
+ck_has "the held dependent surfaces in focus, every undeployed blocker named" "FOCUS-ACTION: TT-106 [Planned] — deploy-gated — waits on TT-107, TT-193 reaching Done" "$OUTD"
+ck_has "a held Backlog root is annotated in the promote-set" "PROMOTE-SET: TT-108[deploy-gated]" "$OUTD"
+ck_has "a stuck merge is a root, not in-flight work" "FOCUS-ROOT: TT-110 [In Progress] — merge queue: NEEDS-GATE — /merge-queue TT-110 — unblocks TT-111" "$OUTD"
+ck_has "a stuck merge strands its dependent" "TT-111 [Planned] blocked by TT-110 [In Progress] — merge queue: NEEDS-GATE — /merge-queue TT-110" "$OUTD"
+ck_has "a held Backlog blocker strands its dependent too" "TT-109 [Planned] blocked by TT-108 [Backlog] — deploy-gated — waits on TT-194 reaching Done" "$OUTD"
+ck "gates: verdict counts the three stranded edges" "FLEET-BLOCKED: 3" "$(grep -m1 '^FLEET-BLOCKED' "$OUTD")"
+mq_marker true true false
+drun "$OUTD" "Done"
+ck_has "status follows merge-queue.sh's precedence" "TT-111 [Planned] blocked by TT-110 [In Progress] — merge queue: NEEDS-RESOLUTION — /merge-queue TT-110" "$OUTD"
+mq_marker true true true
+drun "$OUTD" "Done"
+ck_has "a hard-failed merge is the keeper's too" "TT-111 [Planned] blocked by TT-110 [In Progress] — merge queue: HARD-FAIL — /merge-queue TT-110" "$OUTD"
+mq_marker false false false
+drun "$OUTD" "Done"
+ck "a plainly queued merge still drains" "FOCUS: 9 unstarted — 1 fleet-workable · 7 need keeper action · 1 draining on their own" "$(head -1 "$OUTD")"
+ck_lacks "queued: no root row for the in-flight blocker" "FOCUS-ROOT: TT-110" "$OUTD"
+ck_lacks "queued: no stranded edge" "TT-111 [Planned] blocked by" "$OUTD"
+drun "$OUTD" ""
+ck "no deployed states declared: every deploy-gated issue is held" "FOCUS: 9 unstarted — 0 fleet-workable · 8 need keeper action · 1 draining on their own" "$(head -1 "$OUTD")"
+ck_has "the reason says so" "FOCUS-ACTION: TT-102 [Planned] — deploy-gated — LINEAR_DEPLOYED_STATES is unset for this project; clear the label by hand once its release is live" "$OUTD"
+drun "$OUTD" "Done, Ready for Release"
+ck_lacks "a project that counts Ready for Release as deployed holds none of them" "FOCUS-ACTION: TT-101" "$OUTD"
+rm -rf "$REPO/.claude"
+cp "$WORK/issues-page.keep" "$FIX/issues-page.json"
 
 # Fetch failure: exit non-zero, no verdict line (fail loud, never empty-as-clean).
 rm "$FIX/issues-page.json"

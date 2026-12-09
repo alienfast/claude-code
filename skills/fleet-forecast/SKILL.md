@@ -42,7 +42,10 @@ Defaults: sessions and horizon from the fleet's recommendation file above (horiz
 either source is a hard error — point at `/auto-prep` (or `/epic-prep <ID>` under `--root`) or ask for one. Useful overrides: `--hours-per-issue X` (replace the
 history calibration; default 2.0 with no history — a history row above 12 h/issue is ignored with a `NOTE:` on stderr,
 because a non-fleet session set recorded as a fleet reads as a 70-hour issue; surface the note, the history needs
-cleaning), `--flat` (disable estimate-point weighting of per-issue duration). `-h` documents the rest.
+cleaning), `--flat` (disable estimate-point weighting of per-issue duration). `-h` documents the rest. The calibration
+is worked hours per shipped issue: each history row's no-pick hold time comes off first (the basis line says
+`hold time excluded`), because hours a fleet sat idle are no issue's cost and counting them made every idle fleet
+lengthen the next forecast.
 
 `--backlog` simulates `/fleet-launch backlog`: a session with nothing Planned/Todo pickable takes Backlog instead of
 idling, Planned/Todo still first at every pick — a `BACKLOG-FALLBACK` line says so, `HOLD` never fires, and nothing is
@@ -51,12 +54,15 @@ day would eat.
 
 The script fetches once (states, labels, estimates, relations), classifies fleet-eligibility with the same gate rules as
 `fleet-blockers.sh` (certified + workable state, unclaimed, non-epic, no `human`/`needs decision`/`solo`/`hold`/`stalled`, not
-Triage), then greedily drains the graph: each free session picks the top-ranked available candidate (stage-first — a
-Backlog blocker or child of Planned/Todo work counts as Planned, as in `next-candidates.sh`, and under the Planned gate a
-session with no pickable Planned issue **idles** rather than filling with Backlog — `HOLD` events and a `PLANNED-HOLD` line
-show it; Urgent does not pierce stage), ships it after its estimated duration, and resolves its `blocks` edges. Clean
-in-flight blockers (In Progress) are assumed to finish within one mean issue duration; `In Review` is
-completed-in-substance (`standards/linear-workflow.md` § Terminal States) — its dependents are available at t=0.
+Triage, not `deploy-gated` behind a release that has not deployed), then greedily drains the graph: each free session
+picks the top-ranked available candidate (stage-first — a Backlog blocker or child of Planned/Todo work counts as
+Planned, as in `next-candidates.sh`, and under the Planned gate a session with no pickable Planned issue **idles** rather
+than filling with Backlog — `HOLD` events and a `PLANNED-HOLD` line show it; Urgent does not pierce stage), ships it
+after its estimated duration, and resolves its `blocks` edges. Clean in-flight blockers (In Progress) are assumed to
+finish within one mean issue duration, except one whose deferred merge is stuck in the merge queue (`NEEDS-GATE`,
+`NEEDS-RESOLUTION`, `HARD-FAIL`): only a session or a person lands it, so its dependents print as `STRANDED` with
+`/merge-queue <ID>` as the remedy. `In Review` is completed-in-substance (`standards/linear-workflow.md` § Terminal
+States) — its dependents are available at t=0.
 
 ### Step 3: Cross-check the first wave
 

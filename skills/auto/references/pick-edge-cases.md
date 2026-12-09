@@ -8,7 +8,9 @@ Read from `/auto` Step 2 when `/next` returns an epic-scoped verdict, or when th
   headline with an `_EPIC-DRAINED: …_` note. It is a verdict, not a hold: take Step 2's No candidates path, including
   the double-run confirmation. The tag carries the note verbatim —
   `NO-CANDIDATES: epic BF-1826 — <the EPIC-DRAINED note verbatim> <shipped>/<canceled>/<skipped>/<failed> this run.`
-  — and the state file's `reason` is `epic <ID>: only keeper-gated members remain, nothing in flight`.
+  — and the state file's `reason` is `epic <ID>: only keeper-gated members remain, nothing in flight`. A member whose
+  deferred merge is stuck in the merge queue (`NEEDS-GATE`, `NEEDS-RESOLUTION`, `HARD-FAIL`) is not in flight, since no
+  fleet session lands it; the note lists it as `<ID> [merge queue: <STATUS> — /merge-queue <ID>]`.
 - While a member is still in flight the ranking carries `_In flight: N member(s) — <IDs>. A landing can file certified
   children…_` under the scope line, on every scoped run. A `PLANNED-HOLD` with that line: wait **600s**; a sibling's
   landing is the wake signal. The same line turns Step 2's *all remaining candidates were already attempted* exit into

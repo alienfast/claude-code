@@ -3,7 +3,7 @@
 #
 #   FOCUS — every unstarted-stage issue (Planned/Todo: the committed release scope, which
 #   stage-first ranking already drains first), classified for the keeper: fleet-workable now,
-#   needing keeper action on the issue itself (gate labels, uncertified — FOCUS-ACTION rows), or
+#   needing keeper action on the issue itself (gate labels, a `deploy-gated` hold, uncertified — FOCUS-ACTION rows), or
 #   blocked — each blocked issue's chain is walked TRANSITIVELY to its root causes, grouped by
 #   root with every dependent it unblocks (FOCUS-ROOT rows, widest fan-out first), so the
 #   highest-value keeper hour is the first row. Every Backlog member of a blocking chain —
@@ -33,8 +33,17 @@
 #   an unlabeled blocker never ships unattended). Sitting in Backlog is NOT a strand condition —
 #   the fleet reaches Backlog once the unstarted stage drains.
 #
+#   Two more gates follow next-candidates.sh, which hides or holds on both at pick time. A
+#   `deploy-gated` issue waits on a release no fleet performs: held until every `blocks` blocker
+#   sits in one of $LINEAR_DEPLOYED_STATES (its deploy_held, with the same three reasons). A started
+#   issue whose deferred merge is stuck in the merge queue (NEEDS-GATE, NEEDS-RESOLUTION, HARD-FAIL)
+#   is landed only by a session or a person, so its dependents are the keeper's, never draining; a
+#   plainly queued merge still drains. Before these rules the audit told /auto-prep such issues
+#   were fine (2026-12-09: three held `deploy-gated` issues counted fleet-workable; 2026-12-08: two
+#   dependents of a NEEDS-GATE merge counted draining through a whole fleet).
+#
 # Label-gated strands are invisible to the deps graph (it carries no labels), so this script does
-# its own one-query fetch (states + labels + relations).
+# its own one-query fetch (states + labels + relations, both directions).
 #
 # WHY A SCRIPT: the silent-empty hazard — a mistranscribed inline filter prints nothing at exit 0,
 # which reads as "nothing blocks the fleet". The summary/verdict lines
@@ -91,7 +100,9 @@ fi
 
 # One paginated query per team: every non-terminal issue's state, labels, and outgoing relations. A
 # terminal-state blocker is excluded by the filter, so its edges vanish — resolved by construction.
-q='query($team:String!,$after:String){issues(filter:{team:{key:{eq:$team}}, state:{type:{nin:["completed","canceled"]}}}, first:250, after:$after){nodes{identifier state{name type} assignee{email} labels{nodes{name}} children(first:250){nodes{state{name type}}} relations{nodes{type relatedIssue{identifier}}}} pageInfo{hasNextPage endCursor}}}'
+# That is wrong for one reader: a Ready for Release blocker is terminal by type yet not deployed, so
+# the inverse side carries every blocker with its state for the deploy-gated hold alone.
+q='query($team:String!,$after:String){issues(filter:{team:{key:{eq:$team}}, state:{type:{nin:["completed","canceled"]}}}, first:250, after:$after){nodes{identifier state{name type} assignee{email} labels{nodes{name}} children(first:250){nodes{state{name type}}} relations{nodes{type relatedIssue{identifier}}} inverseRelations{nodes{type issue{identifier state{name}}}}} pageInfo{hasNextPage endCursor}}}'
 all='[]'
 for team in $teams; do
   after=''
@@ -129,8 +140,34 @@ fi
 # issue reads claimed, failing toward respecting the claim.
 me_email=$(linear-cli api query -q -o json 'query{viewer{email}}' 2>/dev/null | jq -r '.data.viewer.email // empty' || true)
 
-printf '%s' "$all" | jq -r --arg me "${me_email:-}" '
+# The project's "live in production" states, as next-candidates.sh reads them; none declared holds every deploy-gated issue.
+deployed_json=$(printf '%s\n' "${LINEAR_DEPLOYED_STATES:-}" | jq -Rc 'split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(. != ""))' 2>/dev/null || echo '[]')
+
+# Merge-queue-stuck issues (id → status), next-candidates.sh's map: the main checkout's queue markers the drainer cannot
+# move, in merge-queue.sh's listing precedence. A marker still plainly queued is retried on its own and is left out.
+mq_stuck_json='{}'
+mq_main=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && mq_main=$(dirname "$mq_main") || mq_main=""
+if [ -n "$mq_main" ]; then
+  for mqf in "$mq_main"/.claude/merge-queue/*.json; do
+    [ -s "$mqf" ] || continue
+    mq_stuck_json=$(jq -c --argjson h "$mq_stuck_json" '
+      (if .hard_failed == true then "HARD-FAIL" elif .needs_resolution == true then "NEEDS-RESOLUTION"
+       elif .needs_gate == true then "NEEDS-GATE" else "" end) as $s
+      | if ($s != "") and ((.issue // "") != "") then $h + {(.issue): $s} else $h end' "$mqf" 2>/dev/null || printf '%s' "$mq_stuck_json")
+  done
+fi
+
+printf '%s' "$all" | jq -r --arg me "${me_email:-}" --argjson deployed "$deployed_json" --argjson mqstuck "$mq_stuck_json" '
   def claimed($v): (($v.assignee // "") != "") and (($me == "") or ($v.assignee != $me));
+  # deploy-gated: the release the issue waits on, in the words of next-candidates.sh deploy_reason — empty once every
+  # blocker is deployed. A blocker in any other state counts as short of it, Ready for Release included.
+  def deploy_reason($v):
+    if (($v.labels | index("deploy-gated")) | not) then ""
+    elif ($deployed | length) == 0 then "deploy-gated — LINEAR_DEPLOYED_STATES is unset for this project; clear the label by hand once its release is live"
+    elif ($v.blockers | length) == 0 then "deploy-gated — no blocks edge names the release; add one or clear the label"
+    else ([ $v.blockers[] | select(.sname as $s | (($deployed | map(ascii_downcase)) | index($s | ascii_downcase)) == null) | .id ] | unique) as $w
+      | if ($w | length) == 0 then "" else "deploy-gated — waits on \($w | join(", ")) reaching \($deployed | join("/"))" end
+    end;
   # Every reason the fleet cannot ship an issue, with the remedy. Shared by both sections so the
   # classifications cannot drift apart. Claimed leads and suppresses the /spec remedy: the owner
   # certifies (or ships) their own claim — auto-prep once recommended four /spec interviews on
@@ -146,6 +183,8 @@ printf '%s' "$all" | jq -r --arg me "${me_email:-}" '
       (if ($v.labels | index("solo")) then "solo (targeted /auto in the quiet window)" else empty end),
       (if ($v.labels | index("hold")) then "on hold (a person parked it; remove the label to release it)" else empty end),
       (if ($v.labels | index("stalled")) then "stalled (resume or release it)" else empty end),
+      (if ($v.stype == "started") and ($mqstuck[$v.id] != null) then "merge queue: \($mqstuck[$v.id]) — /merge-queue \($v.id)" else empty end),
+      (deploy_reason($v) | select(. != "")),
       (if $v.stype == "triage" then "in Triage (groom via /spec)" else empty end),
       (if (($v.stype | IN("unstarted","backlog")) and (($v.labels | index("specified")) | not)
            and (($v.labels | index("epic")) | not) and (claimed($v) | not))
@@ -160,6 +199,7 @@ printf '%s' "$all" | jq -r --arg me "${me_email:-}" '
       (if ($v.labels | index("solo")) then "solo" else empty end),
       (if ($v.labels | index("hold")) then "hold" else empty end),
       (if ($v.labels | index("stalled")) then "stalled" else empty end),
+      (if deploy_reason($v) != "" then "deploy-gated" else empty end),
       (if ((($v.labels | index("specified")) | not) and (($v.labels | index("epic")) | not)) then "uncertified" else empty end) ];
   # Every transitive blocker above $id — the full ancestry, NOT just chain leaves. A
   # mandatory-gated blocker sitting mid-chain strands its dependents exactly as hard as a leaf
@@ -176,9 +216,11 @@ printf '%s' "$all" | jq -r --arg me "${me_email:-}" '
     or ((.name // "") | ascii_downcase | IN("done","canceled","cancelled","duplicate","ready for release"));
   . as $nodes
   | ([ $nodes[] | {key: .identifier,
-                   value: {sname: (.state.name // "?"), stype: (.state.type // "?"),
+                   value: {id: .identifier, sname: (.state.name // "?"), stype: (.state.type // "?"),
                            assignee: (.assignee.email // ""),
                            labels: [((.labels.nodes // [])[].name) | ascii_downcase],
+                           blockers: [ (.inverseRelations.nodes // [])[] | select(.type == "blocks" and .issue != null)
+                                       | {id: .issue.identifier, sname: (.issue.state.name // "")} ],
                            closeable: (((.children.nodes // []) | length) > 0 and all((.children.nodes // [])[]; .state | closed))}} ]
      | from_entries) as $m
   | ([ $nodes[]
@@ -264,10 +306,11 @@ printf '%s' "$all" | jq -r --arg me "${me_email:-}" '
        | $m[.blocked] as $t
        | $m[.blocker] as $b
        # Blocked side must be a candidate the fleet could pick: workable state, certified, and not
-       # itself hidden by a gate label (a hidden dependent surfaces in FOCUS, not here).
+       # itself hidden by a gate label or a deploy-gated hold (a hidden dependent surfaces in FOCUS, not here).
        | select($t.sname | IN("Backlog","Planned","Todo"))
        | select($t.labels | index("specified"))
        | select([ $t.labels[] | select(IN("needs decision","human","solo","hold")) ] | length == 0)
+       | select(deploy_reason($t) == "")
        | gate_reasons($b) as $reasons
        | select($reasons | length > 0)
        | "\(.blocked) [\($t.sname)] blocked by \(.blocker) [\($b.sname)] — \($reasons | join("; "))"

@@ -32,7 +32,8 @@ RATELIMITED answers in tool results — were added 2026-10-16; older rows carry 
 `inserted_lines_per_shipped` and `tests_per_kloc`, the size-normalized companions, were added 2026-11-04; older rows carry
 neither, and the tests-rose flag stays silent against one. `census_filed_per_shipped` (the trend's `R`) and
 `bash_ceiling_share` (`ceil%`), with the per-session `api err` and `ceiling` columns, were added 2026-11-13; older rows carry
-none.)
+none. `nopick_requests`, `nopick_output_tokens` and `nopick_est_cost_usd` — the main-loop cost of the `AUTO-CONTINUE: no pick`
+iterations — were added 2026-12-09; older rows carry none.)
 
 WHAT IT READS
   <checkout>/tmp/auto-state-<runKey>.json   run bookkeeping written by /auto Step 4
@@ -524,6 +525,8 @@ def scan_transcript(path, agg, agent_type="main", description=""):
                     agg["token_events"].append((t.timestamp(), delta))
                     agg["cache_events"].append((t.timestamp(), 0, delta))
                 agg["usage"].setdefault((agent_type, model), Counter())["output"] += delta
+                if agent_type == "main" and t:
+                    agg["cost_events"].append((t, 0, delta, est_cost({(agent_type, model): Counter(output=delta)})[0]))
                 if agent_type != "main":
                     d_out += delta
             elif credited and mid not in agg["seen_msg_ids"]:
@@ -539,11 +542,11 @@ def scan_transcript(path, agg, agent_type="main", description=""):
                         + (usage.get("cache_read_input_tokens") or 0)
                         + usage["output_tokens"],
                     ))
-                u = agg["usage"].setdefault((agent_type, model), Counter())
-                u["input"] += usage.get("input_tokens") or 0
-                u["cache_write"] += usage.get("cache_creation_input_tokens") or 0
-                u["cache_read"] += usage.get("cache_read_input_tokens") or 0
-                u["output"] += usage["output_tokens"]
+                credit = Counter(input=usage.get("input_tokens") or 0, cache_write=usage.get("cache_creation_input_tokens") or 0,
+                                 cache_read=usage.get("cache_read_input_tokens") or 0, output=usage["output_tokens"])
+                agg["usage"].setdefault((agent_type, model), Counter()).update(credit)
+                if agent_type == "main" and t:
+                    agg["cost_events"].append((t, 1, usage["output_tokens"], est_cost({(agent_type, model): credit})[0]))
                 # Prompt context per call (input + cache write + cache read), bucketed by size — the
                 # autocompact-tuning gauge. Cache reads scale linearly with context, so the share of
                 # volume in the top buckets is what fleet-launch's --autocompact default moves; it is
@@ -903,6 +906,34 @@ def hold_gauge(agg, deadline):
             "intervals": intervals}
 
 
+def nopick_cost(agg):
+    """Main-loop requests, output tokens and estimated dollars of every iteration that ended on an `AUTO-CONTINUE: no pick` line.
+
+    A hold is not free: each tick is a full /auto wake. An iteration runs from the `/loop /auto` firing before its tick, found as
+    hold_gauge finds it (a firing after the previous outcome line, never `turn_openers`), to the tick; with no such firing it runs from
+    just after the previous outcome line, and a first tick with neither counts only the request that carries it. A hold tick
+    dispatches no subagent, so the main loop is the whole cost. Ticks are not clipped at the fleet deadline: they cost the same."""
+    tick_times = sorted({t for t, _kind, _detail in agg["hold_ticks"]} | set(agg["nopick_ticks"]))
+    outcomes = sorted(set(agg["outcome_times"]) | {t for t, _kind, _detail in agg["hold_ticks"]})
+    openers = sorted(agg["loop_starts"])
+    events = sorted(agg["cost_events"], key=lambda e: e[0])
+    times = [e[0] for e in events]
+    requests, output, dollars = 0, 0, 0.0
+    for t in tick_times:
+        k = bisect_left(outcomes, t)
+        prev = outcomes[k - 1] if k else None
+        i = bisect_right(openers, t)
+        if i and (prev is None or openers[i - 1] > prev):
+            lo = bisect_left(times, openers[i - 1])
+        else:
+            lo = bisect_right(times, prev) if prev is not None else bisect_left(times, t)
+        for _t, n, out, cost in events[lo:bisect_right(times, t)]:
+            requests += n
+            output += out
+            dollars += cost
+    return {"requests": requests, "output_tokens": output, "est_cost_usd": dollars}
+
+
 def new_agg():
     return {
         "first": None, "last": None, "tool_calls": 0, "wakeups": 0, "wakeup_stops": 0,
@@ -958,6 +989,9 @@ def new_agg():
         # that volume in cache reads. Recording both in the same window is what lets two runs settle
         # which quantity the limit actually tracks — reasoning about it settles nothing.
         "cache_events": [],
+        # (time, requests, output tokens, estimated dollars) per main-loop credit — a message's first row is its one request,
+        # later rows of it add only output. The per-request cost dimension nopick_cost needs.
+        "cost_events": [],
         "usage": {}, "visible_chars": Counter(), "ctx_volume": Counter(),
         # One record per subagent transcript (agentType, issue, start, model, output) — the
         # per-dispatch dimension the (agent, model) Counter throws away. The developer-lanes split
@@ -2757,10 +2791,14 @@ def main():
                         "outcome_times": [t for t in a["outcome_times"] if t not in untagged],
                         "loop_starts": a["loop_starts"], "last": a["last"]}, fleet_deadline_dt)
         g["untagged_ticks"] = g["kinds"].get("UNTAGGED", 0)
+        g["cost"] = nopick_cost(a)
         nopicks[s["run_key"]] = g
     nopick_total_h = sum(g["hours"] for g in nopicks.values())
     nopick_ticks_total = sum(g["ticks"] for g in nopicks.values())
     nopick_untagged_total = sum(g["untagged_ticks"] for g in nopicks.values())
+    nopick_requests = sum(g["cost"]["requests"] for g in nopicks.values())
+    nopick_output = sum(g["cost"]["output_tokens"] for g in nopicks.values())
+    nopick_cost_usd = sum(g["cost"]["est_cost_usd"] for g in nopicks.values())
     hold_total_h = sum(g["hours"] for g in holds.values())
     hold_ticks_total = sum(g["ticks"] for g in holds.values())
     hold_in_tail_h = sum(g["in_idle_tail_h"] for g in holds.values())
@@ -2961,6 +2999,9 @@ def main():
         "hold_share": None,  # filled below once session_hours exists
         "nopick_session_hours": round(nopick_total_h, 1),
         "nopick_share": None,  # filled below once session_hours exists
+        "nopick_requests": nopick_requests,
+        "nopick_output_tokens": nopick_output,
+        "nopick_est_cost_usd": round(nopick_cost_usd, 2),
         "census_filed_per_shipped": filings.get("census_filed_per_shipped"),
         "bash_ceiling_share": round(bash_ceiling / bash_long, 3) if bash_long else None,
         "rewritten_request_share": fleet_lanes["rewritten_request_share"] if fleet_lanes else None,
@@ -3154,6 +3195,9 @@ def main():
                 "no_pick": {
                     "hours": round(nopicks[s["run_key"]]["hours"], 2), "ticks": nopicks[s["run_key"]]["ticks"],
                     "untagged_ticks": nopicks[s["run_key"]]["untagged_ticks"], "kinds": nopicks[s["run_key"]]["kinds"],
+                    "requests": nopicks[s["run_key"]]["cost"]["requests"],
+                    "output_tokens": nopicks[s["run_key"]]["cost"]["output_tokens"],
+                    "est_cost_usd": round(nopicks[s["run_key"]]["cost"]["est_cost_usd"], 4),
                     "intervals": [{"start": f"{lo:%Y-%m-%dT%H:%M:%SZ}", "end": f"{hi:%Y-%m-%dT%H:%M:%SZ}"}
                                   for lo, hi in nopicks[s["run_key"]]["intervals"]]},
                 "ledger_offschema": s["ledger_offschema"],
@@ -3240,6 +3284,7 @@ def main():
             "no_pick": {
                 "session_hours": round(nopick_total_h, 1), "share": headline["nopick_share"],
                 "ticks": nopick_ticks_total, "untagged_ticks": nopick_untagged_total,
+                "requests": nopick_requests, "output_tokens": nopick_output, "est_cost_usd": round(nopick_cost_usd, 4),
             },
             "throttle": {
                 "parked_session_hours": throttle_parked_h,
@@ -3362,6 +3407,8 @@ def main():
           + (f" · no-pick {nopick_total_h:.1f}h ({100 * headline['nopick_share']:.0f}% of fleet; {nopick_ticks_total} ticks, "
              f"{nopick_untagged_total} untagged — held plus the no-pick time no hold tag names)"
              if nopick_ticks_total and headline["nopick_share"] is not None else "")
+          + (f" · the no-pick ticks cost {nopick_requests:,} main-loop requests, {nopick_output:,} output tokens, "
+             f"${nopick_cost_usd:,.2f} estimated" if nopick_requests else "")
           + (f" · {api_err['count']} API error(s) in {len(api_err['sessions'])} of {len(sessions)} sessions" if api_err else "")
           + (f" · {bash_ceiling} of {bash_long} main-loop foreground Bash calls of {LONG_FOREGROUND_S}s or more ran to the "
              f"{BASH_TIMEOUT_CEILING_S}s ceiling ({100 * bash_ceiling / bash_long:.0f}%)" if bash_long else "")
@@ -3832,7 +3879,9 @@ def main():
             print(f"\n({len(history) - 6} earlier row(s) in the ledger, not shown)")
         print("\nRead $/issue as its two factors: ktok/issue is work per shipped issue (churn or harder "
               "issues — cycles, find/rev and plan% say which), $/Mtok out is billable context per unit "
-              "of work (ctx>=200k% names the driver — the loop-boundary lever since 2026-10-09, the autocompact cap before). sub-final% is the share of "
+              "of work (ctx>=200k% moves it — the loop-boundary lever since 2026-10-09, the autocompact cap before — and so do hold ticks, each a "
+              "full /auto wake that ships nothing: read it net of the Totals line's no-pick tick cost before routing it at a context "
+              "lever). sub-final% is the share of "
               "subagent messages whose final usage row was written: below 100% that row's ktok/issue is a "
               "floor and its $/Mtok out a ceiling, and a `-` is a row measured before the gauge existed. "
               "ex/ship, vt/ship and st/ship are the tests-per-shipped gauges: the net rspec examples, vitest tests and story "

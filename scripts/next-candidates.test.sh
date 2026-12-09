@@ -378,15 +378,17 @@ ck_has  "hold note splits releasing from keeper" "(2 issue(s) hold the gate: 0 p
 # A blocker whose deferred merge is stuck in the queue is In Progress with no session on it: its dependent is the
 # keeper's, not releasing. The marker is the live shape (.claude/merge-queue/bf-3561.json, 2026-12-09, ids swapped);
 # the same marker still plainly queued — the drainer retries it — keeps the dependent releasing.
-mq_marker() { # mq_marker <needs_gate> <needs_resolution> <hard_failed>
+mq_marker() { # mq_marker <needs_gate> <needs_resolution> <hard_failed> [<ID>, default TT-10]
+  local id="${4:-TT-10}" slug
+  slug=$(printf '%s' "$id" | tr '[:upper:]' '[:lower:]')
   mkdir -p "$REPO/.claude/merge-queue"
-  cat > "$REPO/.claude/merge-queue/tt-10.json" <<EOF
+  cat > "$REPO/.claude/merge-queue/$slug.json" <<EOF
 {
-  "issue": "TT-10",
-  "wt_dir": "$REPO/.claude/worktrees/tt-10",
+  "issue": "$id",
+  "wt_dir": "$REPO/.claude/worktrees/$slug",
   "source_branch": "tuesday2",
-  "worktree_branch": "u/tt-10-open-blocker",
-  "message_file": "$REPO/.claude/worktrees/tt-10/tmp/git-merge-msg-tt-10.md",
+  "worktree_branch": "u/$slug-open-blocker",
+  "message_file": "$REPO/.claude/worktrees/$slug/tmp/git-merge-msg-$slug.md",
   "repo_root": "$REPO",
   "enqueued_at": "2026-12-08T22:14:52Z",
   "enqueued_epoch": 1796768092,
@@ -623,6 +625,25 @@ ck_has  "epic in flight: the hold stands" "_Nothing pickable right now in epic T
 ck_has  "epic in flight: the hold stands under the scope's fallback" "(2 issue(s) hold the gate: 0 pickable now; 2 need the keeper — TT-70 [epic — certify per child; it closes itself when they release], TT-71 [human]). 0 Backlog candidate(s) wait behind the gate; backlog fallback is on but Backlog has nothing pickable either — wait._" "$OUTE"
 ck_has  "epic in flight: the in-flight line names what the drain waits on" "_In flight: 1 member(s) — TT-72. A landing can file certified children, so the scope is not drained while any is in flight._" "$OUTE"
 ck_lacks "epic in flight: not drained" "EPIC-DRAINED" "$OUTE"
+# TT-72's deferred merge stuck in the queue: only a session or a person lands it, so the scope is drained rather than held on
+# it to the deadline, and the note names the merge the run leaves owed. The same marker plainly queued keeps the hold.
+OUTEm="$WORK/outem.md"
+mq_marker true false false TT-72
+run "$OUTEm" --limit 20 --root TT-70 || { echo "FAIL: epic stuck-merge run exited $?"; cat "$OUTEm.err"; exit 1; }
+ck_has  "epic stuck merge: drained, the stuck member named with the keeper's" "_EPIC-DRAINED: epic TT-70 has nothing left the fleet can ship — 3 member(s) need the keeper (TT-70 [epic — certify per child; it closes itself when they release], TT-71 [human], TT-72 [merge queue: NEEDS-GATE — /merge-queue TT-72]) and nothing is in flight. The run ends here; decide, certify or close them and relaunch._" "$OUTEm"
+ck_lacks "epic stuck merge: no in-flight line" "_In flight:" "$OUTEm"
+ck_lacks "epic stuck merge: no hold note" "PLANNED-HOLD" "$OUTEm"
+mq_marker false true false TT-72
+run "$OUTEm" --limit 20 --root TT-70 || { echo "FAIL: epic conflicted-merge run exited $?"; cat "$OUTEm.err"; exit 1; }
+ck_has  "epic stuck merge: a conflicted merge drains it too" "TT-72 [merge queue: NEEDS-RESOLUTION — /merge-queue TT-72]) and nothing is in flight" "$OUTEm"
+mq_marker false false true TT-72
+run "$OUTEm" --limit 20 --root TT-70 || { echo "FAIL: epic hard-failed-merge run exited $?"; cat "$OUTEm.err"; exit 1; }
+ck_has  "epic stuck merge: a hard-failed merge drains it too" "TT-72 [merge queue: HARD-FAIL — /merge-queue TT-72]) and nothing is in flight" "$OUTEm"
+mq_marker false false false TT-72
+run "$OUTEm" --limit 20 --root TT-70 || { echo "FAIL: epic queued-merge run exited $?"; cat "$OUTEm.err"; exit 1; }
+ck_has  "epic queued merge: still in flight" "_In flight: 1 member(s) — TT-72." "$OUTEm"
+ck_lacks "epic queued merge: not drained" "EPIC-DRAINED" "$OUTEm"
+rm -rf "$REPO/.claude"
 # TT-72 lands: the real pool fetch omits completed-type issues, and the graph walk drops the terminal child from the members.
 gnode TT-72 "Ready for Release" completed '[]' TT-70 '[]' '[]' '[]'
 jq 'del(.data.issues.nodes[] | select(.identifier == "TT-72"))' "$FIX/issues-page.json" > "$FIX/issues-page.tmp" && mv "$FIX/issues-page.tmp" "$FIX/issues-page.json"

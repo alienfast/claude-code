@@ -15,15 +15,17 @@ the FORECAST/STRANDED/UNREACHED lines make an empty result distinguishable from 
 
 Eligibility mirrors fleet-blockers.sh gate_reasons: a fleet session ships only workable-state
 (unstarted/backlog) + `specified`, unclaimed, non-epic, non-gate-labeled issues; run
-fleet-blockers.test.sh alongside this suite when the classification rules move. The `deploy-gated`
-hold mirrors next-candidates.sh's deploy_held instead (fleet-blockers.sh has no such rule): the issue
-waits on a release, which no fleet performs, so it is gated for the whole run unless every `blocks`
-blocker already sits in one of $LINEAR_DEPLOYED_STATES.
+fleet-blockers.test.sh alongside this suite when the classification rules move. Two of those rules
+are next-candidates.sh's, followed here as there. A `deploy-gated` issue waits on a release, which no
+fleet performs, so it is gated for the whole run unless every `blocks` blocker already sits in one of
+$LINEAR_DEPLOYED_STATES (its deploy_held). A started issue whose deferred merge is stuck in the merge
+queue (NEEDS-GATE, NEEDS-RESOLUTION, HARD-FAIL) is landed only by a session or a person, so it never
+finishes inside the run and its dependents are STRANDED; a plainly queued merge is still in flight.
 
 Usage:
   fleet-forecast.py --team KEY | --root EPIC-ID [--team KEY] [--sessions N] [--horizon-h H]
                     [--hours-per-issue X] [--flat] [--recommendation PATH] [--history PATH]
-                    [--me EMAIL] [--fixture PATH] [--backlog]
+                    [--me EMAIL] [--fixture PATH] [--merge-queue DIR] [--backlog]
 
   --root EPIC-ID simulates an epic-scoped fleet (what /fleet-launch epic:<ID> runs): the pool is cut
   to the epic's graph members right after the fetch (epic-graph.sh — the epic, its descendants,
@@ -34,10 +36,13 @@ Usage:
   --sessions / --horizon-h default from the fleet's own recommendation (sessions / duration_h):
   tmp/fleet-recommendation-<root-lower>.json under --root, else tmp/fleet-recommendation-team.json
   (one per fleet, lib/fleet-markers.sh); horizon falls back to 12. --hours-per-issue overrides the calibration from
-  tmp/fleet-metrics-history.jsonl (mean session_hours/shipped over recent runs, rows above
-  MAX_PLAUSIBLE_HOURS_PER_ISSUE ignored with a NOTE on stderr; default 2.0).
+  tmp/fleet-metrics-history.jsonl (mean worked session-hours per shipped issue over recent runs — a
+  row's session_hours less its no-pick hold time — rows above MAX_PLAUSIBLE_HOURS_PER_ISSUE ignored
+  with a NOTE on stderr; default 2.0).
   --flat disables estimate-point weighting of per-issue duration. --fixture bypasses the Linear
   fetch with a JSON array of issue nodes (test seam); --me sets the viewer email for claim checks.
+  --merge-queue DIR names the deferred-merge queue read for stuck merges; the default is the main
+  checkout's .claude/merge-queue, and a --fixture run without the flag reads none.
 
 Output: verdict lines to stdout — FORECAST / HOURS-PER-ISSUE / THROTTLE-RISK (or ROTATION, when the
 window is full but fleet-headroom.sh reports a cswap landing the picks go through) / INFLIGHT /
@@ -140,9 +145,40 @@ def epic_graph(root):
     return json.loads(out.stdout)
 
 
+def merge_queue_dir():
+    """The main checkout's deferred-merge queue, where merge-queue.sh keeps its markers: under the git common dir's parent,
+    so a run from a linked worktree reads the same queue. None outside a git checkout."""
+    try:
+        out = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                             capture_output=True, text=True, encoding="utf-8")
+    except OSError:
+        return None
+    common = out.stdout.strip()
+    return Path(common).parent / ".claude" / "merge-queue" if out.returncode == 0 and common else None
+
+
+def stuck_merges(queue_dir):
+    """{issue id: status} for the queue markers the drainer cannot move, in merge-queue.sh's listing precedence. A marker
+    still plainly queued is retried by the drainer, so its issue stays in flight and is left out."""
+    stuck = {}
+    for marker in sorted(Path(queue_dir).glob("*.json")) if queue_dir else ():
+        try:
+            m = json.loads(marker.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(m, dict) or not m.get("issue"):
+            continue
+        status = ("HARD-FAIL" if m.get("hard_failed") is True else "NEEDS-RESOLUTION" if m.get("needs_resolution") is True
+                  else "NEEDS-GATE" if m.get("needs_gate") is True else None)
+        if status:
+            stuck[str(m["issue"])] = status
+    return stuck
+
+
 class Issue:
-    def __init__(self, node, me):
+    def __init__(self, node, me, stuck=None):
         self.id = node["identifier"]
+        self.merge_stuck = (stuck or {}).get(self.id)
         self.stype = (node.get("state") or {}).get("type", "?")
         self.sname = (node.get("state") or {}).get("name", "?")
         self.labels = {(n.get("name") or "").lower() for n in ((node.get("labels") or {}).get("nodes") or [])}
@@ -167,6 +203,8 @@ class Issue:
         for g in GATE_LABELS:
             if g in self.labels:
                 return g
+        if self.stype == "started" and self.merge_stuck:
+            return f"merge queue: {self.merge_stuck} — /merge-queue {self.id}"
         if "deploy-gated" in self.labels and (held := self.deploy_hold()):
             return held
         if self.stype == "triage":
@@ -229,8 +267,14 @@ def calibrate(history_path, override):
                 r = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            if (r.get("shipped") or 0) > 0 and (r.get("session_hours") or 0) > 0:
-                per_issue = r["session_hours"] / r["shipped"]
+            # Held hours are no issue's cost, and counting them fed back: a fleet that idled made the next forecast slower, the
+            # launcher sized a longer deadline, and the longer deadline bought more idle (2026-12-08: 3.12 h/issue over the last six
+            # rows as recorded, 2.01 net of hold time). The no-pick gauge is the superset; a row older than it carries only the hold
+            # gauge, and one older than both is used whole. Quota stalls and reviews stay in: they are real per-issue cost.
+            idle = max(r.get("nopick_session_hours") or 0, r.get("hold_session_hours") or 0)
+            worked = (r.get("session_hours") or 0) - idle
+            if (r.get("shipped") or 0) > 0 and worked > 0:
+                per_issue = worked / r["shipped"]
                 (rows if per_issue <= MAX_PLAUSIBLE_HOURS_PER_ISSUE else implausible).append(per_issue)
     except OSError:
         pass
@@ -239,7 +283,7 @@ def calibrate(history_path, override):
               f" non-fleet session set recorded as a fleet, not a calibration; check {history_path}", file=sys.stderr)
     if rows:
         recent = rows[-6:]
-        return round(sum(recent) / len(recent), 2), f"calibrated from {len(recent)} fleet runs in {history_path}"
+        return round(sum(recent) / len(recent), 2), f"calibrated from {len(recent)} fleet runs in {history_path}, hold time excluded"
     return 2.0, "default — no usable fleet history"
 
 
@@ -423,6 +467,8 @@ def main():
     ap.add_argument("--history", default="tmp/fleet-metrics-history.jsonl")
     ap.add_argument("--me")
     ap.add_argument("--fixture")
+    ap.add_argument("--merge-queue", help="deferred-merge queue directory read for stuck merges; defaults to the main checkout's "
+                                          ".claude/merge-queue, and to none under --fixture")
     ap.add_argument("--backlog", action="store_true",
                     help="simulate /fleet-launch backlog — Backlog is picked once nothing Planned/Todo is pickable")
     args = ap.parse_args()
@@ -473,9 +519,10 @@ def main():
         print(f"SCOPE: epic {graph['root']} — {len(members)} non-terminal member(s) across {', '.join(graph.get('teams', []))}; "
               f"pool limited to the graph")
 
+    stuck = stuck_merges(args.merge_queue or (None if args.fixture else merge_queue_dir()))
     issues = {}
     for node in nodes:
-        i = Issue(node, me)
+        i = Issue(node, me, stuck)
         # "In Review" is completed-in-substance (keeper ruling 2026-08-21): work done, awaiting human
         # review — dropped here like the terminal states the fetch filter excludes, so its outgoing
         # blocks resolve by construction and dependents are available at t=0. Matched by name because
