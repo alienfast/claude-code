@@ -15,7 +15,10 @@ the FORECAST/STRANDED/UNREACHED lines make an empty result distinguishable from 
 
 Eligibility mirrors fleet-blockers.sh gate_reasons: a fleet session ships only workable-state
 (unstarted/backlog) + `specified`, unclaimed, non-epic, non-gate-labeled issues; run
-fleet-blockers.test.sh alongside this suite when the classification rules move.
+fleet-blockers.test.sh alongside this suite when the classification rules move. The `deploy-gated`
+hold mirrors next-candidates.sh's deploy_held instead (fleet-blockers.sh has no such rule): the issue
+waits on a release, which no fleet performs, so it is gated for the whole run unless every `blocks`
+blocker already sits in one of $LINEAR_DEPLOYED_STATES.
 
 Usage:
   fleet-forecast.py --team KEY | --root EPIC-ID [--team KEY] [--sessions N] [--horizon-h H]
@@ -69,6 +72,8 @@ for _stream in (sys.stdout, sys.stderr):
     _stream.reconfigure(encoding="utf-8", newline="\n")
 
 GATE_LABELS = ("hold", "human", "needs decision", "solo", "stalled")
+# The project's "live in production" states, as next-candidates.sh reads them. Unset holds every deploy-gated issue.
+DEPLOYED_STATES = [s.strip() for s in os.environ.get("LINEAR_DEPLOYED_STATES", "").split(",") if s.strip()]
 
 
 def issue_key(iid):
@@ -78,7 +83,10 @@ def issue_key(iid):
 QUERY = ('query($team:String!,$after:String){issues(filter:{team:{key:{eq:$team}},'
          ' state:{type:{nin:["completed","canceled"]}}}, first:250, after:$after){'
          'nodes{identifier estimate priority state{name type} assignee{email} parent{identifier}'
-         ' labels{nodes{name}} relations{nodes{type relatedIssue{identifier}}}}'
+         ' labels{nodes{name}} relations{nodes{type relatedIssue{identifier}}}'
+         # The fetch drops completed issues, so a Ready for Release blocker is absent from the pool and its edge with it:
+         # the inverse side carries every blocker with its state, which is what the deploy-gated hold reads.
+         ' inverseRelations{nodes{type issue{identifier state{name}}}}}'
          ' pageInfo{hasNextPage endCursor}}}')
 
 
@@ -144,6 +152,9 @@ class Issue:
         self.claimed = bool(assignee) and (not me or assignee != me)
         self.parent = ((node.get("parent") or {}).get("identifier")) or None
         self.blockers = set()  # filled from edges
+        self.release_blockers = {r["issue"]["identifier"]: ((r["issue"].get("state") or {}).get("name") or "")
+                                 for r in ((node.get("inverseRelations") or {}).get("nodes") or [])
+                                 if r.get("type") == "blocks" and (r.get("issue") or {}).get("identifier")}
         self.gates_unstarted = []  # filled after edges: Planned/Todo issues this one gates (blocks, or descends from)
 
     def gate_reason(self):
@@ -156,11 +167,26 @@ class Issue:
         for g in GATE_LABELS:
             if g in self.labels:
                 return g
+        if "deploy-gated" in self.labels and (held := self.deploy_hold()):
+            return held
         if self.stype == "triage":
             return "in Triage"
         if self.stype in ("unstarted", "backlog") and "specified" not in self.labels:
             return "uncertified"
         return None
+
+    def deploy_hold(self):
+        """next-candidates.sh's deploy_held, in its hold note's words: held with no deployed states declared, with no
+        blocks edge naming the release, or while any blocker is short of a deployed state. A blocker known only from
+        the pool is non-terminal, so it counts as short. None once every blocker is deployed."""
+        deployed = {s.lower() for s in DEPLOYED_STATES}
+        if not deployed:
+            return "deploy-gated — LINEAR_DEPLOYED_STATES is unset for this project"
+        ids = set(self.release_blockers) | self.blockers
+        if not ids:
+            return "deploy-gated — no blocks edge names the release"
+        waiting = sorted((b for b in ids if self.release_blockers.get(b, "").lower() not in deployed), key=issue_key)
+        return f"deploy-gated — waits on {', '.join(waiting)} reaching {'/'.join(DEPLOYED_STATES)}" if waiting else None
 
     @property
     def shippable(self):

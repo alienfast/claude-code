@@ -1953,14 +1953,42 @@ def parse_verdicts(checkout, cutoff, launch_epoch=None, until=None):
     return rows
 
 
+def own_branch_only(checkout, issue, sha):
+    """True when every branch holding `sha` is the issue's own (its name carries the id): the commit exists and has not
+    landed. `--all` finds it there, which is how a deferred merge parked at NEEDS-GATE read as a fast-forward landing
+    (2026-12-08, BF-3561). A failed probe answers False, leaving the ship counted as landed, as before the probe existed."""
+    try:
+        refs = subprocess.run(
+            ["git", "-C", str(checkout), "for-each-ref", "--contains", sha, "--format=%(refname:short)", "refs/heads", "refs/remotes"],
+            capture_output=True, text=True, encoding="utf-8", timeout=30,
+        ).stdout.split()
+    except (subprocess.SubprocessError, OSError):
+        return False
+    own = re.compile(rf"(?<![a-z0-9]){re.escape(issue.lower())}(?![0-9])")
+    return bool(refs) and all(own.search(ref.lower()) for ref in refs)
+
+
+def merge_queue_status(checkout, issue):
+    """merge-queue.sh's listing status for the issue's marker in this checkout, or None when it has none."""
+    try:
+        m = json.loads((Path(checkout) / ".claude" / "merge-queue" / f"{issue.lower()}.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return ("HARD-FAIL" if m.get("hard_failed") else "NEEDS-RESOLUTION" if m.get("needs_resolution")
+            else "NEEDS-GATE" if m.get("needs_gate") else "queued")
+
+
 def git_merged(checkout, issues):
-    """Which shipped issues have a commit in history, which have a merge commit, and when each landed.
+    """Which shipped issues have a commit in history, which have a merge commit, whether it landed, and when.
     A shipped issue with no commit is the loud case; merge-commit-absent alone is usually just a
     fast-forward. `landed_at` is the latest committer date over the commits the grep finds — a
     `Merge <ID>` commit, or a fast-forward whose only commit is `<ID>: …` — and is the primary source
     for when a session was last productive: transcript SHIPPED tags covered 15 of the 2026-09-16 BFP
     fleet's 21 ships, and the tag-only idle tail read 13.6h where git read 10.4h. `landing` carries the SHAs
-    tests_per_shipped diffs: the merge commit(s), else the fast-forward commit(s) whose subject names the ID."""
+    tests_per_shipped diffs: the merge commit(s), else the fast-forward commit(s) whose subject names the ID.
+    `landed` is False when every such commit sits on the issue's own branch alone (a deferred merge still queued, a PR
+    not yet merged); its `landing` is then None, and `landed_at` keeps the commit time, which is still when the session
+    last produced work."""
     out = {}
     for issue in sorted(issues):
         landed_at = None
@@ -1985,9 +2013,14 @@ def git_merged(checkout, issues):
             elif re.search(rf"\b{issue}\b", subject):
                 ff_shas.append(sha)
         commits = "\n".join(subjects)
+        named = len(merge_shas) + len(ff_shas)
+        merge_shas = [sha for sha in merge_shas if not own_branch_only(checkout, issue, sha)]
+        ff_shas = [sha for sha in ff_shas if not own_branch_only(checkout, issue, sha)]
         out[issue] = {
             "landed_at": landed_at,
             "commit": bool(re.search(rf"\b{issue}\b", commits)),
+            "landed": bool(merge_shas or ff_shas) or not named,
+            "queue": merge_queue_status(checkout, issue),
             # Two landing shapes, and the flag must accept both or it fires on every ship of the
             # other one: `/finish merge` writes `Merge <ID>`, while `/finish pr` lands through
             # GitHub as `Merge pull request #N from <owner>/<branch>` — where the issue id appears
@@ -4069,6 +4102,14 @@ def main():
     if missing:
         flagged = True
         print(f"- **Shipped but no commit found**: {', '.join(missing)} — verify before trusting the count.")
+    unlanded = [i for i, m in merged.items() if m["commit"] and not m["landed"] and i not in code_free]
+    if unlanded:
+        flagged = True
+        named = ", ".join(f"{i} (merge queue: {merged[i]['queue']})" if merged[i]["queue"] else i for i in unlanded)
+        print(f"- **Shipped but not landed**: {named} — the commit is on no branch but the issue's own: a deferred merge still "
+              f"in the queue (`/merge-queue`; NEEDS-GATE, NEEDS-RESOLUTION and HARD-FAIL wait for a session or a person, and "
+              f"the bulk drain skips them) or a PR not yet merged. The ship count includes it, its dependents stay blocked "
+              f"until it lands, and the tests-per-shipped gauge leaves it unmeasured.")
     if code_free:
         print(f"- Code-free ships — {', '.join(code_free)}: finish-merge.sh printed NO-CODE: (no commits beyond source — a "
               f"deploy-gated measurement or a keeper issue), so there is no landing commit to find; not a missing merge.")
@@ -4127,7 +4168,7 @@ def main():
               f"{prev_kloc:.1f}, ins/ship {'-' if cur_ins is None else cur_ins} vs {'-' if prev_ins is None else prev_ins} — "
               f"ships are adding tests where the issue sits rather than where the mechanism lives; read the project's layer contract and route the duplicate "
               f"arms to /test-sweep")
-    no_merge = [i for i, m in merged.items() if m["commit"] and not m["merge"]]
+    no_merge = [i for i, m in merged.items() if m["commit"] and m["landed"] and not m["merge"]]
     if no_merge:
         print(f"- Landed without a merge commit of either shape — no `Merge <ID>` and no "
               f"`Merge pull request #N from …<id>` (usually a fast-forward, worth one check): "

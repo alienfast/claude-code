@@ -375,6 +375,48 @@ ck_has  "hold headline"  "_Nothing pickable right now in team TT — the Planned
 ck_lacks "hold is not drained" "No workable issues" "$OUT9"
 ck_has  "hold note splits releasing from keeper" "(2 issue(s) hold the gate: 0 pickable now; 1 will release on their own — TT-9; 1 need the keeper — TT-11 [needs decision]). 1 Backlog candidate(s) wait behind the gate" "$OUT9"
 
+# A blocker whose deferred merge is stuck in the queue is In Progress with no session on it: its dependent is the
+# keeper's, not releasing. The marker is the live shape (.claude/merge-queue/bf-3561.json, 2026-12-09, ids swapped);
+# the same marker still plainly queued — the drainer retries it — keeps the dependent releasing.
+mq_marker() { # mq_marker <needs_gate> <needs_resolution> <hard_failed>
+  mkdir -p "$REPO/.claude/merge-queue"
+  cat > "$REPO/.claude/merge-queue/tt-10.json" <<EOF
+{
+  "issue": "TT-10",
+  "wt_dir": "$REPO/.claude/worktrees/tt-10",
+  "source_branch": "tuesday2",
+  "worktree_branch": "u/tt-10-open-blocker",
+  "message_file": "$REPO/.claude/worktrees/tt-10/tmp/git-merge-msg-tt-10.md",
+  "repo_root": "$REPO",
+  "enqueued_at": "2026-12-08T22:14:52Z",
+  "enqueued_epoch": 1796768092,
+  "last_attempt_at": "2026-12-08T22:40:34Z",
+  "last_attempt_epoch": 1796769634,
+  "attempts": 1,
+  "last_reason": "source merged cleanly into the worktree — the merged tree needs the project check gate in a session",
+  "needs_resolution": $2,
+  "needs_gate": $1,
+  "hard_failed": $3,
+  "notified_state": "needs_gate"
+}
+EOF
+}
+OUT9m="$WORK/out9m.md"
+mq_marker true false false
+run "$OUT9m" --limit 20 || { echo "FAIL: stuck-merge hold run exited $?"; cat "$OUT9m.err"; exit 1; }
+ck_has  "a NEEDS-GATE blocker holds its dependent for the keeper" "(2 issue(s) hold the gate: 0 pickable now; 2 need the keeper — TT-11 [needs decision], TT-9 [blocked by TT-10 [merge queue: NEEDS-GATE — /merge-queue TT-10]]). 1 Backlog candidate(s) wait behind the gate" "$OUT9m"
+ck_lacks "nothing releases behind a stuck merge" "will release on their own" "$OUT9m"
+mq_marker true true false
+run "$OUT9m" --limit 20 || { echo "FAIL: conflicted-merge hold run exited $?"; cat "$OUT9m.err"; exit 1; }
+ck_has  "status follows merge-queue.sh's precedence" "TT-9 [blocked by TT-10 [merge queue: NEEDS-RESOLUTION — /merge-queue TT-10]]" "$OUT9m"
+mq_marker false false true
+run "$OUT9m" --limit 20 || { echo "FAIL: hard-failed-merge hold run exited $?"; cat "$OUT9m.err"; exit 1; }
+ck_has  "a hard-failed merge is the keeper's too" "TT-9 [blocked by TT-10 [merge queue: HARD-FAIL — /merge-queue TT-10]]" "$OUT9m"
+mq_marker false false false
+run "$OUT9m" --limit 20 || { echo "FAIL: queued-merge hold run exited $?"; cat "$OUT9m.err"; exit 1; }
+ck_has  "a plainly queued merge still releases" "1 will release on their own — TT-9; 1 need the keeper — TT-11 [needs decision]" "$OUT9m"
+rm -rf "$REPO/.claude"
+
 # Under --backlog-fallback the same column yields TT-1 under a BACKLOG-FALLBACK note instead of the wait
 # headline: a releasing Planned issue (TT-9) does not make the caller wait.
 OUT9b="$WORK/out9b.md"
@@ -448,6 +490,15 @@ ck "blocked hold lists nothing" "" "$(order_of "$OUT10")"
 ck_has  "blocked hold headline" "_Nothing pickable right now with label 'specified' in team TT — every remaining candidate waits behind an unresolved blocker, and 2 will release on their own (BLOCKED-HOLD below). Wait for a sibling to ship; do not latch drained._" "$OUT10"
 ck_lacks "blocked hold is not drained" "No workable issues" "$OUT10"
 ck_has  "blocked note splits releasing from keeper" "_BLOCKED-HOLD: 3 issue(s) hidden behind unresolved blockers — 2 will release on their own (TT-30 behind TT-10 [In Progress], TT-31 behind TT-30 [Backlog]); 1 need the keeper (TT-32 [blocked by TT-33 [lacks label specified]]). Pass --include-blocked to list them._" "$OUT10"
+
+# The blocked note classifies through the same chain walk: behind a stuck merge nothing releases, so the headline
+# is no longer the BLOCKED-HOLD wait (TT-31 chains through TT-30 to the same blocker).
+OUT10m="$WORK/out10m.md"
+mq_marker true false false
+run "$OUT10m" --limit 20 --label specified || { echo "FAIL: stuck-merge blocked run exited $?"; cat "$OUT10m.err"; exit 1; }
+ck_has  "blocked note names the stuck merge" "3 need the keeper (TT-30 [blocked by TT-10 [merge queue: NEEDS-GATE — /merge-queue TT-10]], TT-31 [blocked by TT-10 [merge queue: NEEDS-GATE — /merge-queue TT-10]], TT-32 [blocked by TT-33 [lacks label specified]])" "$OUT10m"
+ck_lacks "no BLOCKED-HOLD wait behind a stuck merge" "BLOCKED-HOLD" "$OUT10m"
+rm -rf "$REPO/.claude"
 
 # Without the label filter TT-33 is pickable: candidates exist, so the note counts but never holds.
 OUT11="$WORK/out11.md"

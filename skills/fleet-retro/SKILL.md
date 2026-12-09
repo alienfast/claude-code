@@ -179,6 +179,7 @@ full meaning and where to chase it. The flags and what each usually means:
 | API errors (`api err` > 0) | the API edge refused requests; one kind across most sessions in one window is the edge or the network, not a session fault — read whether each session paused and retried or dropped the step |
 | high blind-sleep % | agents waiting on background dispatch; correlate with the `bg/sync/ign` column |
 | shipped but no commit | the ledger is wrong, or the merge never landed — a code-free ship with a `NO-CODE:` witness is listed separately, never flagged |
+| shipped but not landed | the commit sits on the issue's own branch alone: a `DEFERRED-MERGE` still in the queue (the flag names its status) or a PR not yet merged; the ship counts, its dependents stay blocked |
 | shipped with no persisted verdict | `/quality-review` never persisted its Output block, or the issue shipped outside the review pipeline |
 | plan-heavy origin mix | the posted plans leak requirements/scope — planning is the stage to tune |
 | impl-heavy origin mix | plans were right, code diverged — read the implementing-tier join before routing at model/effort |

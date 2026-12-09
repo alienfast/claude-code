@@ -348,6 +348,43 @@ ck_has "UR child follows" "PICK t=2.0h: TT-301 → s1 (~2.0h) (unblocked by TT-3
 ck_lacks "UR nothing withheld" "WITHHELD" "$WORK/ur.out"
 ck_lacks "UR no hold" "HOLD t=" "$WORK/ur.out"
 
+# ---- Fixture V: deploy-gated waits on a release no fleet performs. Shapes snapshotted from the live query on
+# ---- 2026-12-09 (the 2026-12-08 forecast counted five such issues among 20 ships; 14 shipped): the fetch drops
+# ---- completed issues, so a Ready for Release blocker reaches the node only through inverseRelations, beside
+# ---- `related` edges and already-deployed blockers that must not hold it ----
+cat > "$WORK/v.json" <<'EOF'
+[
+ {"identifier":"TT-401","priority":2,"state":{"name":"Planned","type":"unstarted"},"labels":{"nodes":[{"name":"bug"},{"name":"specified"},{"name":"deploy-gated"}]},"relations":{"nodes":[{"type":"blocks","relatedIssue":{"identifier":"TT-407"}}]},"inverseRelations":{"nodes":[{"issue":{"identifier":"TT-490","state":{"name":"Ready for Release"}},"type":"blocks"}]}},
+ {"identifier":"TT-402","priority":3,"state":{"name":"Planned","type":"unstarted"},"labels":{"nodes":[{"name":"deploy-gated"},{"name":"specified"}]},"relations":{"nodes":[]},"inverseRelations":{"nodes":[{"issue":{"identifier":"TT-491","state":{"name":"Done"}},"type":"related"},{"issue":{"identifier":"TT-492","state":{"name":"Planned"}},"type":"related"},{"issue":{"identifier":"TT-493","state":{"name":"Ready for Release"}},"type":"blocks"},{"issue":{"identifier":"TT-494","state":{"name":"Done"}},"type":"blocks"}]}},
+ {"identifier":"TT-403","priority":3,"state":{"name":"Backlog","type":"backlog"},"labels":{"nodes":[{"name":"deploy-gated"},{"name":"specified"}]},"relations":{"nodes":[{"type":"blocks","relatedIssue":{"identifier":"TT-410"}}]},"inverseRelations":{"nodes":[{"issue":{"identifier":"TT-495","state":{"name":"Done"}},"type":"blocks"}]}},
+ {"identifier":"TT-404","priority":3,"state":{"name":"Backlog","type":"backlog"},"labels":{"nodes":[{"name":"deploy-gated"},{"name":"specified"}]},"relations":{"nodes":[{"type":"blocks","relatedIssue":{"identifier":"TT-408"}}]},"inverseRelations":{"nodes":[{"issue":{"identifier":"TT-491","state":{"name":"Done"}},"type":"related"}]}},
+ {"identifier":"TT-405","priority":2,"state":{"name":"Planned","type":"unstarted"},"labels":{"nodes":[{"name":"specified"}]},"relations":{"nodes":[{"type":"blocks","relatedIssue":{"identifier":"TT-406"}}]},"inverseRelations":{"nodes":[]}},
+ {"identifier":"TT-406","priority":3,"state":{"name":"Backlog","type":"backlog"},"labels":{"nodes":[{"name":"deploy-gated"},{"name":"specified"}]},"relations":{"nodes":[{"type":"blocks","relatedIssue":{"identifier":"TT-409"}}]},"inverseRelations":{"nodes":[{"issue":{"identifier":"TT-405","state":{"name":"Planned"}},"type":"blocks"}]}},
+ {"identifier":"TT-407","priority":3,"state":{"name":"Backlog","type":"backlog"},"labels":{"nodes":[{"name":"specified"}]},"relations":{"nodes":[]},"inverseRelations":{"nodes":[{"issue":{"identifier":"TT-401","state":{"name":"Planned"}},"type":"blocks"}]}},
+ {"identifier":"TT-408","priority":3,"state":{"name":"Backlog","type":"backlog"},"labels":{"nodes":[{"name":"specified"}]},"relations":{"nodes":[]},"inverseRelations":{"nodes":[{"issue":{"identifier":"TT-404","state":{"name":"Backlog"}},"type":"blocks"}]}},
+ {"identifier":"TT-409","priority":3,"state":{"name":"Backlog","type":"backlog"},"labels":{"nodes":[{"name":"specified"}]},"relations":{"nodes":[]},"inverseRelations":{"nodes":[{"issue":{"identifier":"TT-406","state":{"name":"Backlog"}},"type":"blocks"}]}},
+ {"identifier":"TT-410","priority":3,"state":{"name":"Backlog","type":"backlog"},"labels":{"nodes":[{"name":"specified"}]},"relations":{"nodes":[]},"inverseRelations":{"nodes":[{"issue":{"identifier":"TT-403","state":{"name":"Backlog"}},"type":"blocks"}]}}
+]
+EOF
+rc=$(LINEAR_DEPLOYED_STATES=Done run "$WORK/v.json" "$WORK/v.out" --sessions 2 --horizon-h 12 --hours-per-issue 2 --flat --backlog)
+ck "V exit" 0 "$rc"
+ck_has "V only the deployed-blocker issue and its chain ship" "FORECAST: 2 sessions × 12.0h horizon — est. 3 ship · 0 unreached · 3 stranded — pool 6 shippable of 10 certified" "$WORK/v.out"
+ck_has "V every blocker deployed: picked" "PICK t=0.0h: TT-403 → s2" "$WORK/v.out"
+ck_lacks "V Ready for Release blocker: never picked" "TT-401 → s" "$WORK/v.out"
+ck_lacks "V one blocker short of deployed: never picked" "TT-402 → s" "$WORK/v.out"
+ck_lacks "V no blocks edge: never picked" "TT-404 → s" "$WORK/v.out"
+ck_lacks "V blocker the fleet ships reaches Ready for Release, not deployed: never picked" "TT-406 → s" "$WORK/v.out"
+ck_has "V strands its dependent, naming the release" "STRANDED: TT-407 — blocked by TT-401 [Planned] — deploy-gated — waits on TT-490 reaching Done" "$WORK/v.out"
+ck_has "V a related edge is no release" "STRANDED: TT-408 — blocked by TT-404 [Backlog] — deploy-gated — no blocks edge names the release" "$WORK/v.out"
+ck_has "V waits on the blocker the fleet itself ships" "STRANDED: TT-409 — blocked by TT-406 [Backlog] — deploy-gated — waits on TT-405 reaching Done" "$WORK/v.out"
+rc=$(LINEAR_DEPLOYED_STATES=Done run "$WORK/v.json" "$WORK/vg.out" --sessions 2 --horizon-h 12 --hours-per-issue 2 --flat)
+ck "VG exit" 0 "$rc"
+ck_has "VG the hold names each release, deployed and related edges excluded" "Planned/Todo never drained: TT-401 [deploy-gated — waits on TT-490 reaching Done], TT-402 [deploy-gated — waits on TT-493 reaching Done]" "$WORK/vg.out"
+rc=$(LINEAR_DEPLOYED_STATES= run "$WORK/v.json" "$WORK/vu.out" --sessions 2 --horizon-h 12 --hours-per-issue 2 --flat --backlog)
+ck "VU exit" 0 "$rc"
+ck_has "VU no deployed states declared: every deploy-gated issue held" "est. 1 ship · 0 unreached · 4 stranded — pool 5 shippable of 10 certified" "$WORK/vu.out"
+ck_has "VU the reason says so" "STRANDED: TT-410 — blocked by TT-403 [Backlog] — deploy-gated — LINEAR_DEPLOYED_STATES is unset for this project" "$WORK/vu.out"
+
 # ---- THROTTLE-RISK reads the local 5h snapshot under HOME; a cswap landing (fleet-headroom.sh's verdict) turns it into
 # ROTATION, since the probe picks through a full window while another enrolled account has room. ----
 iso_at() { date -u -r "$1" '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || date -u -d "@$1" '+%Y-%m-%dT%H:%M:%SZ'; }

@@ -1141,13 +1141,42 @@ git -C "$CK13" -c user.email=t@t -c user.name=t commit -q --allow-empty -m "TT-7
 git -C "$CK13" -c user.email=t@t -c user.name=t commit -q --allow-empty -m "Merge TT-71"
 # TT-72 genuinely landed with no merge commit of either shape — the flag must still fire.
 git -C "$CK13" -c user.email=t@t -c user.name=t commit -q --allow-empty -m "TT-72: fast-forwarded widget"
+# TT-73 shipped DEFERRED-MERGE and never landed: its commit sits on its own branch alone and the queue marker is
+# parked at NEEDS-GATE (the live .claude/merge-queue/bf-3561.json shape, 2026-12-09, ids swapped). `git log --all`
+# finds the commit, which read as a fast-forward landing. TT-74 is the PR-flow twin: own branch, no marker.
+for unlanded in "tt-73-deferred-widget:TT-73: deferred widget" "tt-74-open-pr-widget:TT-74: open-pr widget"; do
+  git -C "$CK13" checkout -q -b "u/${unlanded%%:*}"
+  git -C "$CK13" -c user.email=t@t -c user.name=t commit -q --allow-empty -m "${unlanded#*:}"
+  git -C "$CK13" checkout -q -
+done
+mkdir -p "$CK13/.claude/merge-queue"
+cat > "$CK13/.claude/merge-queue/tt-73.json" <<EOF
+{
+  "issue": "TT-73",
+  "wt_dir": "$CK13/.claude/worktrees/tt-73",
+  "source_branch": "tuesday2",
+  "worktree_branch": "u/tt-73-deferred-widget",
+  "message_file": "$CK13/.claude/worktrees/tt-73/tmp/git-merge-msg-tt-73.md",
+  "repo_root": "$CK13",
+  "enqueued_at": "2026-12-08T22:14:52Z",
+  "enqueued_epoch": 1796768092,
+  "last_attempt_at": "2026-12-08T22:40:34Z",
+  "last_attempt_epoch": 1796769634,
+  "attempts": 1,
+  "last_reason": "source merged cleanly into the worktree — the merged tree needs the project check gate in a session",
+  "needs_resolution": false,
+  "needs_gate": true,
+  "hard_failed": false,
+  "notified_state": "needs_gate"
+}
+EOF
 M13="$(git -C "$CK13" rev-parse --show-toplevel | sed 's/[^A-Za-z0-9]/-/g')"
 mkdir -p "$WORK/projects/$M13"
 
 # killed001: status still `active`, wakeups armed, NO stop-wakeup, and no live pid — the
 # killed-mid-loop shape.
 cat > "$CK13/tmp/auto-state-killed001.json" <<'EOF'
-{"status": "active", "reason": "", "shipped": ["TT-70", "TT-71", "TT-72"], "canceled": [], "skipped": [], "failed": []}
+{"status": "active", "reason": "", "shipped": ["TT-70", "TT-71", "TT-72", "TT-73", "TT-74"], "canceled": [], "skipped": [], "failed": []}
 EOF
 cat > "$WORK/projects/$M13/killed001-0000.jsonl" <<EOF
 {"type":"user","timestamp":"$(ts_ago 6000)","message":{"role":"user","content":"<command-name>/loop</command-name><command-args>/auto</command-args>"}}
@@ -1212,6 +1241,16 @@ ck "landing: PR-flow ship resolves"     "0" "$(printf '%s' "$NOMERGE" | grep -c 
 ck "landing: merge-flow ship resolves"  "0" "$(printf '%s' "$NOMERGE" | grep -c 'TT-71' || true)"
 ck "landing: unmerged still flagged"    "1" "$(printf '%s' "$NOMERGE" | grep -c 'TT-72' || true)"
 ck_has "landing: message names both shapes" "Merge pull request #N from" "$MD13"
+ck "landing: a queued merge is not a fast-forward" "0" "$(printf '%s' "$NOMERGE" | grep -c 'TT-73' || true)"
+ck "landing: an open PR is not a fast-forward"     "0" "$(printf '%s' "$NOMERGE" | grep -c 'TT-74' || true)"
+UNLANDED="$(grep -F -e '**Shipped but not landed**' "$MD13" || true)"
+ck_has "unlanded: queued merge named with its queue status" "TT-73 (merge queue: NEEDS-GATE), TT-74 — the commit is on no branch but the issue's own" "$MD13"
+ck "unlanded: landed ships not named" "0" "$(printf '%s' "$UNLANDED" | grep -cE 'TT-7[012]' || true)"
+ck_lacks "unlanded: it has a commit, so not the no-commit flag" "Shipped but no commit found" "$MD13"
+J13="$WORK/out13b.json"
+CLAUDE_PROJECTS_DIR="$WORK/projects" "$SCRIPT" --checkout "$CK13" --hours 24 --json > "$J13" 2>/dev/null
+ck "unlanded: json carries landed and the queue status" "false NEEDS-GATE null true" \
+  "$(jq -r '.merge_reconciliation | "\(.["TT-73"].landed) \(.["TT-73"].queue) \(.["TT-73"].landing) \(.["TT-72"].landed)"' "$J13")"
 ck_has   "killed: mid-loop death flagged"  "\`killed001\` ended without recording an outcome" "$MD13"
 if [ "$LIVENESS_PROBE" = yes ]; then
   ck_lacks "killed: live session not flagged" "\`live001\` ended without recording an outcome"  "$MD13"

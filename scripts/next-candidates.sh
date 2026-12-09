@@ -675,6 +675,22 @@ if [ -n "$seq_main" ]; then
 fi
 seq_held_desc="${seq_held_desc#; }"
 
+# Merge-queue-stuck issues (id → status): a DEFERRED-MERGE the drainer cannot move — merge-queue.sh's needs_gate,
+# needs_resolution or hard_failed, in its listing's precedence — stays In Progress with no session on it, so the
+# hold classifiers read it as the keeper's, never in flight. A marker still plainly queued releases on its own:
+# the drainer retries it. Measured 2026-12-08: BF-3561 sat at NEEDS-GATE for a whole fleet while the hold note
+# listed its two dependents as releasing, which also kept every hold tick on /auto's 600s wake.
+mq_stuck_json='{}'
+if [ -n "$seq_main" ]; then
+  for mqf in "$seq_main"/.claude/merge-queue/*.json; do
+    [ -s "$mqf" ] || continue
+    mq_stuck_json=$(jq -c --argjson h "$mq_stuck_json" '
+      (if .hard_failed == true then "HARD-FAIL" elif .needs_resolution == true then "NEEDS-RESOLUTION"
+       elif .needs_gate == true then "NEEDS-GATE" else "" end) as $s
+      | if ($s != "") and ((.issue // "") != "") then $h + {(.issue): $s} else $h end' "$mqf" 2>/dev/null || printf '%s' "$mq_stuck_json")
+  done
+fi
+
 # Every issue that passes the state, claim, label, and gate-label filters — blocked or not — with
 # its per-candidate ranking metadata. The blocker filter is applied afterwards, so the Planned gate
 # below can classify a blocked Planned issue by its chain.
@@ -895,7 +911,7 @@ eligible_map_file="$tmpdir/eligible_map.json"
 printf '%s' "$eligible_json" | jq -c 'map({key: .id, value: .unresolved_count}) | from_entries' > "$eligible_map_file"
 # jq defs shared by both classifiers, spliced into their single-quoted programs — so no apostrophe may
 # appear in here. Names the caller binds first: $sm state map, $bm blocker map, $el eligible map, $m the
-# fetched list by identifier, $terminal, $deployed, $me, $label, $iskeeper.
+# fetched list by identifier, $terminal, $deployed, $me, $label, $iskeeper, $seqheld, $mqstuck.
 CHAIN_DEFS='def is_terminal($x): ((($terminal | map(ascii_downcase)) | index((($sm[$x] // "Unknown") | ascii_downcase))) != null);
       def is_deployed($x): ((($deployed | map(ascii_downcase)) | index((($sm[$x] // "Unknown") | ascii_downcase))) != null);
       def claimed_other($i): ((($i.assignee // "") != "") and (($me == "") or ($i.assignee != $me)));
@@ -924,7 +940,8 @@ CHAIN_DEFS='def is_terminal($x): ((($terminal | map(ascii_downcase)) | index((($
       # Walk the unresolved blocker chain: a blocker in flight or fleet-eligible releases on its own; the first
       # keeper-owned one names the reason. A started blocker is in flight unless it is stalled or labeled human,
       # needs decision or hold: those are a person working, deciding or parking it, which no fleet session ships
-      # (BF-2287 sat behind the started human BF-2009 and read as releasing for a whole night). $seen guards cycles.
+      # (BF-2287 sat behind the started human BF-2009 and read as releasing for a whole night). Nor is one whose
+      # deferred merge is stuck in the queue ($mqstuck): it shipped, and only a session can land it. $seen guards cycles.
       def chain_reason($ids; $seen):
         if ($ids | length) == 0 then ""
         else ($ids[0]) as $b | ($m[$b] // null) as $bi
@@ -935,6 +952,7 @@ CHAIN_DEFS='def is_terminal($x): ((($terminal | map(ascii_downcase)) | index((($
                 elif lbl($bi; "human") then "blocked by \($b) [human]"
                 elif lbl($bi; "needs decision") then "blocked by \($b) [needs decision]"
                 elif lbl($bi; "hold") then "blocked by \($b) [hold]"
+                elif ($mqstuck[$b] != null) then "blocked by \($b) [merge queue: \($mqstuck[$b]) — /merge-queue \($b)]"
                 else "" end)
              elif (($seqheld | index($b)) != null) then ""
              elif ($el[$b] != null) and (lbl($bi; "epic") | not) then chain_reason(($bm[$b] // []); $seen + [$b])
@@ -953,7 +971,7 @@ if [ "$gate_on" -eq 1 ]; then
     --slurpfile el_doc "$eligible_map_file" \
     --slurpfile pk_doc "$pickable_file" \
     --arg me "${me_email:-}" --arg claimed "$include_claimed" --arg label "$label" --arg iskeeper "$is_keeper" \
-    --argjson seqheld "$seq_held_json" '
+    --argjson seqheld "$seq_held_json" --argjson mqstuck "$mq_stuck_json" '
     ($sm_doc[0]) as $sm | ($bm_doc[0]) as $bm | ($el_doc[0]) as $el | ($pk_doc[0]) as $pk
     | (map({key: .identifier, value: .}) | from_entries) as $m
     | '"$CHAIN_DEFS"'
@@ -1007,7 +1025,8 @@ fi
 # An epic-scoped run ends once only keeper-gated members remain (keeper ruling 2026-10-14): the root epic holds the column until
 # its last child releases and /epic-prep promotes human-gated members beside it, so the team-style hold could only tick to the
 # deadline (2026-10-13: 11.7 session-hours across three sessions after the last ship). In flight is a started member that is not
-# In Review, stalled, human, needs decision or hold — chain_reason's reading of a started blocker; a landing can file certified
+# In Review, stalled, human, needs decision or hold — chain_reason's reading of a started blocker, less its merge-queue clause:
+# a member whose deferred merge is stuck in the queue still counts in flight here. A landing can file certified
 # children, so the drain waits for it, and the in-flight line under the scope line names them on every scoped run so /auto can
 # hold on them when its only candidates are ones it already attempted. The verdict is reached only with nothing to pick: a
 # pickable member proves the scope is not drained whatever its column (a Backlog child of the Planned root inherits the stage and
@@ -1200,7 +1219,7 @@ if [ "$include_blocked" -eq 0 ] && [ "$gate_closed" -eq 0 ]; then
     --slurpfile bm_doc "$blocker_map_file" \
     --slurpfile el_doc "$eligible_map_file" \
     --arg me "${me_email:-}" --arg label "$label" --arg iskeeper "$is_keeper" \
-    --argjson seqheld "$seq_held_json" '
+    --argjson seqheld "$seq_held_json" --argjson mqstuck "$mq_stuck_json" '
     ($sm_doc[0]) as $sm | ($bm_doc[0]) as $bm | ($el_doc[0]) as $el
     | (map({key: .identifier, value: .}) | from_entries) as $m
     | '"$CHAIN_DEFS"'
