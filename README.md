@@ -348,7 +348,7 @@ Assuming you already have a `~/.claude` directory from using Claude Code, add th
 ```sh
 cd ~/.claude
 git init
-git remote add origin https://github.com/alienfast/claude.git
+git remote add origin https://github.com/alienfast/claude-code.git
 git fetch
 git checkout -b main origin/main
 git pull
@@ -376,7 +376,7 @@ checkout to the latest `main` without discarding anything (edits are committed o
 commits are kept under `backup/main-<stamp>`), runs `update.sh`, and proves the tooling works:
 
 ```sh
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/alienfast/claude/main/scripts/sync-main.sh)"
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/alienfast/claude-code/main/scripts/sync-main.sh)"
 ```
 
 It has to run outside a session because the git-permissions hook refuses branch switches inside one — deliberately,

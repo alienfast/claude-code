@@ -10,8 +10,15 @@ source "$HOME/.claude/lib/pnpm.sh"
 # A refused pull (dirty tree, local commits, unrelated history) is reported and the run continues on this checkout.
 claude_repo="$HOME/.claude"
 if [ "${1:-}" != "--pulled" ]; then
-  expected_origin="https://github.com/alienfast/claude"
+  expected_origin="https://github.com/alienfast/claude-code"
+  # GitHub retired the address alienfast/claude and only redirects it, so a clone still pointing there is repointed, not refused.
+  retired_origin="https://github.com/alienfast/claude"
   current_origin=$(git -C "$claude_repo" remote get-url origin 2>/dev/null || echo "")
+  if [ "$current_origin" = "$retired_origin" ] || [ "$current_origin" = "${retired_origin}.git" ]; then
+    git -C "$claude_repo" remote set-url origin "${expected_origin}.git"
+    current_origin="${expected_origin}.git"
+    echo "  ℹ️  ~/.claude origin repointed to ${expected_origin}.git"
+  fi
   if [ ! -d "$claude_repo/.git" ] || { [ "$current_origin" != "$expected_origin" ] && [ "$current_origin" != "${expected_origin}.git" ]; }; then
     echo ""
     echo "  ❌ ~/.claude is not a clone of $expected_origin (origin: ${current_origin:-none})."

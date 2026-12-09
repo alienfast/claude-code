@@ -1,8 +1,8 @@
 # CLAUDE.md
 
 User-level guidance for every project. This directory (`~/.claude/`) is a git repo shared with the team
-(`alienfast/claude.git`): rules, standards, skills, agents, hooks and scripts. Projects layer their own `CLAUDE.md` and
-`.claude/rules/` on top.
+(`alienfast/claude-code.git`): rules, standards, skills, agents, hooks and scripts. Projects layer their own `CLAUDE.md`
+and `.claude/rules/` on top.
 
 ## Multi-session awareness
 

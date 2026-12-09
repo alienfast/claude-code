@@ -76,7 +76,7 @@ Three failure shapes are worth naming rather than retrying blindly. `/update` de
 belongs to `/keeper`, never to this skill — do not commit, stash, reset, or discard anything here.
 
 - **`~/.claude` is not a git repo, or has the wrong origin** — the script refuses and prints the fix. Set it up as a
-  checkout of `https://github.com/alienfast/claude` in place; never delete the directory.
+  checkout of `https://github.com/alienfast/claude-code` in place; never delete the directory.
 - **Uncommitted changes in `~/.claude`** — the pull will refuse rather than clobber them. What they mean depends on the
   machine (`git -C ~/.claude config --get reflect.keeper`): on the keeper's machine (`true`) they are usually
   `/reflect`'s auto-applied edits awaiting review — point at `/keeper`. On any other machine they are local drift that
@@ -89,7 +89,8 @@ belongs to `/keeper`, never to this skill — do not commit, stash, reset, or di
 - **`~/.claude` is on a branch other than `main`, or the user just wants it back on a clean `main`** — the pull is
   skipped by the branch rule above, and the switch cannot happen from inside a session (the git-permissions hook refuses
   it). Hand the user the one-liner to run in their own terminal — Git Bash on Windows, Terminal on macOS — and re-run
-  `/update` after: `bash -c "$(curl -fsSL https://raw.githubusercontent.com/alienfast/claude/main/scripts/sync-main.sh)"`
+  `/update` after:
+  `bash -c "$(curl -fsSL https://raw.githubusercontent.com/alienfast/claude-code/main/scripts/sync-main.sh)"`
   (that form, not `curl | bash` — a child inside update.sh reads stdin and would swallow the piped script).
   It commits any edits on the branch they were made on, keeps local-only `main` commits under `backup/main-<stamp>`,
   checks out `origin/main`, runs `update.sh`, and prints a pass/fail summary a non-engineer can read back.

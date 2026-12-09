@@ -1,8 +1,8 @@
 # Contributor mode
 
 Read this when `/keeper` Step 0's mode probe does not resolve to keeper mode: `git -C ~/.claude config --get
-reflect.keeper` is unset, or it prints `true` on a machine without push access to `alienfast/claude`. Your filings,
-your cleanup, the keeper's review via PR. The bar is **global value**: the shared repo carries only what generalizes to
+reflect.keeper` is unset, or it prints `true` on a machine without push access to `alienfast/claude-code`. Your
+filings, your cleanup, the keeper's review via PR. The bar is **global value**: the shared repo carries only what generalizes to
 every machine and teammate.
 
 ## Step C1: Gather your queue
@@ -70,13 +70,13 @@ Invoking `/keeper` in contributor mode is the grant to commit and push **the pro
 
 ```bash
 git -C ~/.claude/tmp/proposal-<slug> push -u origin proposal/<slug>
-gh pr create -R alienfast/claude --head proposal/<slug> --title "keeper: <summary>" --body-file <body>
+gh pr create -R alienfast/claude-code --head proposal/<slug> --title "keeper: <summary>" --body-file <body>
 ```
 
 The body carries per-issue provenance: each included issue's ID, its evidence in one or two sentences, and what the diff
 does about it — the keeper adjudicates from this body plus the diff, so it is the review surface, not decoration. If the
-push is denied (no write access): `gh repo fork alienfast/claude --clone=false`, `git -C ~/.claude remote add fork
-<fork-url>`, push the branch to `fork`, and pass `--head <login>:proposal/<slug>` to `gh pr create`.
+push is denied (no write access): `gh repo fork alienfast/claude-code --clone=false`, `git -C ~/.claude remote add
+fork <fork-url>`, push the branch to `fork`, and pass `--head <login>:proposal/<slug>` to `gh pr create`.
 
 Once the PR exists, `git -C ~/.claude worktree remove ~/.claude/tmp/proposal-<slug>` — the content lives on the pushed
 branch, and the live checkout has never left clean main.

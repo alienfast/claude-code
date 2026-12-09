@@ -6,7 +6,7 @@
 # git-permissions hook refuses the branch switch (standards/git.md § What the hook enforces), and that refusal is right:
 # moving the checkout is a deliberate act, and this script does it on the user's own command, once, with everything kept.
 #
-#   bash -c "$(curl -fsSL https://raw.githubusercontent.com/alienfast/claude/main/scripts/sync-main.sh)"
+#   bash -c "$(curl -fsSL https://raw.githubusercontent.com/alienfast/claude-code/main/scripts/sync-main.sh)"
 #
 # That form rather than `curl … | bash`: piped, bash reads the script from stdin as it goes, so the first child that reads
 # stdin — the skills installer inside update.sh prompts on it — swallows the rest of the script. Measured on a contributor

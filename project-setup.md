@@ -156,8 +156,8 @@ approve is yours to run.
 1. Configure git globally: user.name "<Your Name>", user.email "<your.email@foo.com>".
 2. Install Node and pnpm via Homebrew, then run `pnpm setup`. Verify with: node --version and
    pnpm --version.
-3. Make ~/.claude a checkout of https://github.com/alienfast/claude.git on branch main, and pull the
-   latest. It may already exist with files in it — set it up in place; don't delete anything.
+3. Make ~/.claude a checkout of https://github.com/alienfast/claude-code.git on branch main, and pull
+   the latest. It may already exist with files in it — set it up in place; don't delete anything.
 4. Run: bash ~/.claude/update.sh — and get it to finish successfully. When you run it, it can't stop to
    ask for a sign-in, so one it needs shows up as a ⚠️ warning line and the script keeps going. Resolve
    each one yourself: the Linear sign-in is linear-cli auth oauth — run it from here, and a

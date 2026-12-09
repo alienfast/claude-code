@@ -23,8 +23,8 @@ main is never touched. The mode switch is the guard — neither outcome is a har
 - Read [standards/git.md](../../standards/git.md) (any git operation) and [skills/linear/SKILL.md](../linear/SKILL.md)
   (before any Linear command — the obvious commands silently miss comments).
 - **Mode probe**: `git -C ~/.claude config --get reflect.keeper`. Prints `true` → keeper mode, but only after confirming
-  the access that mode assumes: `gh api repos/alienfast/claude --jq .permissions.push` must print `true` too. The flag
-  is machine-local and unaudited; a flag without push access adjudicates the whole queue and strands commits on local
+  the access that mode assumes: `gh api repos/alienfast/claude-code --jq .permissions.push` must print `true` too. The
+  flag is machine-local and unaudited; a flag without push access adjudicates the whole queue and strands commits on local
   main. Flag without permission → run contributor mode and tell the user to unset the flag (`git -C ~/.claude config
   --unset reflect.keeper`); it also skews `/next`'s keeper gate. Anything else → contributor mode. Never instruct a
   non-keeper to set the flag — it is the keeper's one-time setup, not a preference.
@@ -60,8 +60,8 @@ paginate if `hasNextPage` is true — a one-shot read that drops the overflow re
 each hit, `~/.claude/scripts/linear-context.sh <ID>` — anchored comments are invisible to the obvious commands
 (gotcha #1), and comments routinely carry the evidence, corrections, or supersessions that change a verdict.
 
-**PRs**: `gh pr list -R alienfast/claude --state open` — contributor proposal PRs. Their Linear issues were closed at
-submit time (contributor Step C5), so the PR is the only pending artifact and this sweep is what keeps it from waiting
+**PRs**: `gh pr list -R alienfast/claude-code --state open` — contributor proposal PRs. Their Linear issues were closed
+at submit time (contributor Step C5), so the PR is the only pending artifact and this sweep is what keeps it from waiting
 invisibly.
 
 All three queues empty → report that in one line and stop.
