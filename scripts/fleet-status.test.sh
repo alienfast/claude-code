@@ -363,6 +363,18 @@ ck_has "  burn-down: shipped / remaining / in flight / added since prep" "**Memb
 ck_has "  shipped members named with state" "shipped: XX-1 [Done], XX-11 [Done], XX-0 [Done], XX-13 [Canceled]" "$OUT"
 grep '^\*\*Members:\*\*' "$OUT" > "$ROOT/members.line"
 ck_lacks "  a member already terminal at prep is not added" "XX-0" "$ROOT/members.line"
+# XX-3's deferred merge parked in the queue (merge-queue.sh's marker fields): no session is on it and the drainer skips
+# it, so the burn-down names the stuck merge instead of counting the member in flight. Plainly queued, it is in flight.
+mkdir -p "$REPO/.claude/merge-queue"
+printf '{"issue":"XX-3","needs_resolution":false,"needs_gate":true,"hard_failed":false,"notified_state":"needs_gate"}\n' > "$REPO/.claude/merge-queue/xx-3.json"
+run_fs --no-runway
+ck_has "  burn-down: a stuck merge is named, not in flight" "**Members:** 4 shipped · 3 remaining (1 with a merge stuck in the queue: XX-3 [NEEDS-GATE] — /merge-queue) · 3 added since prep" "$OUT"
+ck_lacks "  burn-down: the stuck member is not counted in flight" "in flight: XX-3" "$OUT"
+printf '{"issue":"XX-3","needs_resolution":false,"needs_gate":false,"hard_failed":false}\n' > "$REPO/.claude/merge-queue/xx-3.json"
+run_fs --no-runway
+ck_has "  burn-down: a plainly queued merge is still in flight" "3 remaining (1 in flight: XX-3) · 3 added since prep" "$OUT"
+rm -f "$REPO/.claude/merge-queue/xx-3.json"
+rmdir "$REPO/.claude/merge-queue" 2>/dev/null || true
 
 echo "== 17. a scoped marker without a snapshot, an unreadable epic, and no linear-cli"
 jq 'del(.members) | del(.branch) | del(.base)' "$EM" > "$ROOT/m.tmp" && mv "$ROOT/m.tmp" "$EM"

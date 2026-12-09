@@ -207,16 +207,29 @@ if [ -n "$scope" ]; then
       if [ "${#ledgers[@]}" -gt 0 ]; then
         fleet_resolved=$(jq -s -c '[.[] | (.shipped // [])[], (.canceled // [])[]] | unique' "${ledgers[@]}" 2>/dev/null) || fleet_resolved='[]'
       fi
-      printf '%s' "$graph" | jq -r --arg root "$scope" --argjson snap "$snapshot" --argjson resolved "$fleet_resolved" '
+      # A started member whose deferred merge the drainer cannot move is not in flight: only a session or a person lands
+      # it, which is how next-candidates.sh reads it for the epic's drain. Status in merge-queue.sh's listing precedence.
+      mq_stuck='{}'
+      for mqf in "$main_checkout"/.claude/merge-queue/*.json; do
+        [ -s "$mqf" ] || continue
+        mq_stuck=$(jq -c --argjson h "$mq_stuck" '
+          (if .hard_failed == true then "HARD-FAIL" elif .needs_resolution == true then "NEEDS-RESOLUTION"
+           elif .needs_gate == true then "NEEDS-GATE" else "" end) as $s
+          | if ($s != "") and ((.issue // "") != "") then $h + {(.issue): $s} else $h end' "$mqf" 2>/dev/null || printf '%s' "$mq_stuck")
+      done
+      printf '%s' "$graph" | jq -r --arg root "$scope" --argjson snap "$snapshot" --argjson resolved "$fleet_resolved" --argjson mqstuck "$mq_stuck" '
         ([.members[] | select(.identifier != $root)]) as $rem
         | ([.terminal[] | select(.identifier != $root)]) as $done
-        | ([$rem[] | select(.state_type == "started") | .identifier]) as $flight
+        | ([$rem[] | select(.state_type == "started") | .identifier]) as $started
+        | ([$started[] | select($mqstuck[.] == null)]) as $flight
+        | ([$started[] | select($mqstuck[.] != null) | "\(.) [\($mqstuck[.])]"]) as $stuck
         | ([$rem[] | select(.identifier as $i | ($snap | index($i)) == null) | .identifier]) as $added_open
         | ([$done[] | select(.identifier as $i | ($snap | index($i)) == null and ($resolved | index($i)) != null)
             | "\(.identifier) [\(.state)]"]) as $added_done
         | ($added_open + $added_done) as $added
         | "**Members:** \($done | length) shipped · \($rem | length) remaining"
           + (if ($flight | length) > 0 then " (\($flight | length) in flight: \($flight | join(", ")))" else "" end)
+          + (if ($stuck | length) > 0 then " (\($stuck | length) with a merge stuck in the queue: \($stuck | join(", ")) — /merge-queue)" else "" end)
           + (if ($snap | length) == 0 then " · no prep snapshot in the marker, so added-since-prep is unknown"
              elif ($added | length) > 0 then " · \($added | length) added since prep: \($added | join(", "))"
              else " · none added since prep" end)

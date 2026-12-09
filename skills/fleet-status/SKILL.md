@@ -38,7 +38,9 @@ once. An archived marker (an ended run a later launch displaced) is never a sect
   it out rather than reaping. `⚠️ Headroom gate is blind` means no reading exists, so every pick fails open; enable
   `rate-limits@alienfast-claude` before the next launch. Nothing prints when every reading says `PICK-OK`.
 - **Scope** (epic-scoped fleets only) — the epic, its integration branch and base, and a **member burn-down**:
-  `N shipped · M remaining (K in flight: …) · A added since prep: …`, plus the shipped members with their states. The
+  `N shipped · M remaining (K in flight: …) · A added since prep: …`, plus the shipped members with their states. A
+  started member whose deferred merge is stuck in the queue prints as `(K with a merge stuck in the queue: <ID>
+  [<STATUS>] — /merge-queue)` instead of in flight: no session is on it, and it lands only when someone lands it. The
   burn-down is a live `epic-graph.sh` read against the `members` snapshot the launch recorded, so a child filed mid-run
   appears as *added since prep*; a member resolved outside the fleet's own ledgers counts as shipped only. A marker with no
   snapshot says added-since-prep is unknown. The Runway section is then the epic's own `--root` ranking.
