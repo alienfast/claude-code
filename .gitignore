@@ -1,6 +1,7 @@
 /agent-memory
 /backups
 /cache
+/cc-plugin-buddy
 /chrome
 /.claude
 /daemon
@@ -28,6 +29,7 @@ packages/*/.npmignore
 /.playwright-mcp
 plugins
 projects
+/rm-guard
 /session-env
 /sessions
 shell-snapshots
