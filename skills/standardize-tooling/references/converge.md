@@ -239,7 +239,8 @@ is not used.
   `pnpm-workspace.yaml` enforces), the `@alienfast/**` exemption, `separateMajorMinor: false` with the `weekly updates` group
   over `*`, the `vulnerabilityAlerts` batch (`security updates`, immediate, `security` label), the
   `ghcr.io/renovatebot/renovate` → npm datasource override that lets the workflow's own `renovate-version` pin clear the
-  cooldown, replacements off, the Wednesday schedule and Chicago timezone, `dependencyDashboard: false`.
+  cooldown, replacements off, the Wednesday schedule and Chicago timezone, `dependencyDashboard: { enabled: false }` (Renovate 45's
+  `renovate-config-validator --strict` rejects the bare `false` as needing migration).
 - Drop what the target has no manager for: every `customManagers` entry (CircleCI marker pins, Dockerfile Alpine bases,
   Pulumi image pins) and every `packageRules` hold that is basefund's own (graphql, redis, mysql, the bundler pin rule, the
   dockerfile digest rules, traefik and cert-manager). Mirror the target's `.ncurc.cjs` `reject` entries as `allowedVersions`
@@ -268,7 +269,11 @@ is not used.
   (`~/.claude/rules/package-manager.md`). The first weekly PR moves `packageManager` to the newest pnpm older than the
   window and keeps the `+sha512` suffix only because the pin carries one; never merge a bare pin.
 - Renovate's `github-actions` manager reaches every workflow in the repo, `node-version:` pins included: without the
-  `node` hold a Node major lands in the weekly batch while the Vercel runtime stays where the dashboard set it.
+  `node` hold a Node major lands in the weekly batch while the Vercel runtime stays where the dashboard set it. That
+  manager looks `node-version:` up as package `actions/node-versions` (depName `node`), and `matchPackageNames` matches
+  only the package name, so the hold must list `actions/node-versions` beside `node` (`actions/python-versions` for
+  `python-version:`); with `node` alone it never bound, and control-panel #183 moved every workflow to Node 26 under a
+  `<25` hold.
 
 ## `.claude/update.sh`
 
