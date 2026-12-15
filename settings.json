@@ -3,7 +3,8 @@
   "skillListingBudgetFraction": 0.03,
   "env": {
     "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "0",
-    "ENABLE_LSP_TOOL": "1"
+    "ENABLE_LSP_TOOL": "1",
+    "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG": "1"
   },
   "includeCoAuthoredBy": false,
   "permissions": {
