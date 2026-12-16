@@ -296,6 +296,9 @@ Registered in `settings.json`; each has a sibling `*.test.sh` that `pnpm test` r
   paths and system `/tmp` (session scratchpads exempt), steering them to project-relative `tmp/`.
 - [zsh-trap-guard](hooks/zsh-trap-guard.sh) (before Bash) — refuses the bash-only idioms that fail silently under the
   zsh tool shell; [standards/shell.md](standards/shell.md) has the mechanics.
+- [secret-print-guard](hooks/secret-print-guard.sh) (before Bash and Read) — refuses a command that prints a machine's secrets
+  into the transcript: an unmasked `.env.local`, a shell trace of a script that sources it, or a listing of Ruby processes
+  with their arguments, which on macOS can include the environment.
 - [no-blind-sleep](hooks/no-blind-sleep.sh) (before Bash) — refuses a `sleep` wait that cannot end early; marker polls
   with an exit condition still run.
 - [linear-create-state-guard](hooks/linear-create-state-guard.sh) (before Bash) — refuses a `linear-cli issues create`

@@ -191,6 +191,8 @@ Two checks, in order:
    - **Queued merge:** `<main-checkout>/.claude/merge-queue/<issue-id-lowercased>.json` exists → it shipped as
      `DEFERRED-MERGE` (possibly from another session) and the drainer owns it. Skip; never resume.
    - **Owner liveness:** `~/.claude/scripts/wt-owner.sh <worktree-abs-path>`, reading `OWNER_ALIVE`/`OWNER_IS_ME`.
+     To read several in one call, loop `for w in $(ls .claude/worktrees)`: a `*(/)` glob qualifier aborts the rest of
+     the call.
      Adjudicate `released` first — it outranks `OWNER_IS_ME`; a worktree this session released earlier is a candidate
      again. `released` or `dead` → resume: on an epic-scoped run set Step 3's fork key first (a reused worktree is
      re-stamped with the source branch `/start` resolves now), then dispatch

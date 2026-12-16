@@ -3098,6 +3098,8 @@ echo '{"mode": "loop", "status": "drained", "reason": "deadline", "shipped": ["T
 echo '{"mode": "loop", "status": "drained", "reason": "deadline", "shipped": [], "canceled": [], "skipped": [], "failed": []}' > "$CK35/tmp/auto-state-fc350002.json"
 # TT-901: created by fc350001's main loop. TT-902: by its subagent. TT-903: an interactive filing a fleet pool read names 60s
 # later. TT-904: an interactive filing the fleet names only hours later. TT-905: a teammate's. TT-700 predates the fleet.
+# TT-906: created through a script fc350001 wrote, the 2026-12-15 shape that left 15 of one session's 16 filings uncounted. TT-907:
+# an interactive filing named by a script fc350002 ran and did not write a create into, so running a script credits nothing by itself.
 cat > "$CK35/tmp/fleet-linear-window.json" <<'EOF'
 {"data":{"issues":{"nodes":[
 {"identifier":"TT-700","title":"older","createdAt":"2026-11-12T20:00:00.000Z","creator":{"name":"op@example.com","displayName":"op"},"state":{"name":"Backlog"},"labels":{"nodes":[]}},
@@ -3105,13 +3107,19 @@ cat > "$CK35/tmp/fleet-linear-window.json" <<'EOF'
 {"identifier":"TT-902","title":"b","createdAt":"2026-11-13T02:00:00.000Z","creator":{"name":"op@example.com","displayName":"op"},"state":{"name":"Backlog"},"labels":{"nodes":[]}},
 {"identifier":"TT-903","title":"c","createdAt":"2026-11-13T03:00:00.000Z","creator":{"name":"op@example.com","displayName":"op"},"state":{"name":"Backlog"},"labels":{"nodes":[]}},
 {"identifier":"TT-904","title":"d","createdAt":"2026-11-13T03:10:00.000Z","creator":{"name":"op@example.com","displayName":"op"},"state":{"name":"Backlog"},"labels":{"nodes":[]}},
-{"identifier":"TT-905","title":"e","createdAt":"2026-11-13T03:20:00.000Z","creator":{"name":"mate@example.com","displayName":"mate"},"state":{"name":"Triage"},"labels":{"nodes":[]}}
+{"identifier":"TT-905","title":"e","createdAt":"2026-11-13T03:20:00.000Z","creator":{"name":"mate@example.com","displayName":"mate"},"state":{"name":"Triage"},"labels":{"nodes":[]}},
+{"identifier":"TT-906","title":"f","createdAt":"2026-11-13T03:30:00.000Z","creator":{"name":"op@example.com","displayName":"op"},"state":{"name":"Backlog"},"labels":{"nodes":[]}},
+{"identifier":"TT-907","title":"g","createdAt":"2026-11-13T03:40:00.000Z","creator":{"name":"op@example.com","displayName":"op"},"state":{"name":"Backlog"},"labels":{"nodes":[]}}
 ]}}}
 EOF
 cat > "$T35/fc350001-0000.jsonl" <<'EOF'
 {"type":"user","timestamp":"2026-11-13T00:00:00.000Z","message":{"role":"user","content":"<command-name>/loop</command-name><command-args>/auto backlog</command-args>"}}
 {"type":"assistant","timestamp":"2026-11-13T01:39:03.077Z","message":{"role":"assistant","id":"msg_fc1","model":"claude-opus-5","usage":{"input_tokens":10,"output_tokens":100},"content":[{"type":"tool_use","id":"toolu_fc1","name":"Bash","input":{"command":"~/.claude/scripts/linear-create-child.sh --allow-unrouted TT-800 TT Backlog \"A count-limited list under an amount order returns an unspecified subset\" /w/.claude/worktrees/tt-800/tmp/linear-filing-sort.md bug,simple 3 >| tmp/linear-filing-sort.id; echo \"EXIT=$?\"; cat tmp/linear-filing-sort.id","description":"File the tiebreak issue under TT-800"}}]}}
 {"type":"user","timestamp":"2026-11-13T01:39:10.141Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_fc1","content":"EXIT=0\nTT-901"}]}}
+{"type":"assistant","timestamp":"2026-11-13T03:25:00.000Z","message":{"role":"assistant","id":"msg_fc3","model":"claude-opus-5","usage":{"input_tokens":10,"output_tokens":100},"content":[{"type":"tool_use","id":"toolu_fc3","name":"Bash","input":{"command":"cat > tmp/census/file1.sh <<'EOF_SH'\n#!/bin/bash\nk=$1\n~/.claude/scripts/linear-create-child.sh --allow-unrouted --search \"$2\" TT-800 TT Backlog \"$(cat tmp/census/title-$k.txt)\" tmp/census/body-$k.md - 3 > tmp/census/id-$k 2> tmp/census/err-$k\necho \"$k EXIT=$? id=$(cat tmp/census/id-$k)\"\nEOF_SH\nbash -n tmp/census/file1.sh && echo ok"}}]}}
+{"type":"user","timestamp":"2026-11-13T03:25:01.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_fc3","content":"ok"}]}}
+{"type":"assistant","timestamp":"2026-11-13T03:29:50.000Z","message":{"role":"assistant","id":"msg_fc4","model":"claude-opus-5","usage":{"input_tokens":10,"output_tokens":100},"content":[{"type":"tool_use","id":"toolu_fc4","name":"Bash","input":{"command":"for k in A2 B1; do bash tmp/census/file1.sh \"$k\" lock_spec; done"}}]}}
+{"type":"user","timestamp":"2026-11-13T03:30:09.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_fc4","content":"A2 EXIT=0 id=TT-906"}]}}
 {"type":"assistant","timestamp":"2026-11-13T05:00:00.000Z","message":{"role":"assistant","id":"msg_fc2","model":"claude-opus-5","usage":{"input_tokens":10,"output_tokens":100},"content":[{"type":"text","text":"SHIPPED-MERGE: TT-800 done"}]}}
 EOF
 cat > "$T35/fc350001-0000/subagents/agent-f35.jsonl" <<'EOF'
@@ -3125,6 +3133,8 @@ cat > "$T35/fc350002-0000.jsonl" <<'EOF'
 {"type":"user","timestamp":"2026-11-13T01:40:18.764Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_fd1","content":"## Suggested next\n\n1. **TT-12** — \"x\"\n\n_PLANNED-HOLD: Backlog withheld (TT-901 behind TT-800 [In Progress]); 9 need the keeper_"}]}}
 {"type":"assistant","timestamp":"2026-11-13T03:00:59.000Z","message":{"role":"assistant","id":"msg_fd2","model":"claude-opus-5","usage":{"input_tokens":10,"output_tokens":100},"content":[{"type":"tool_use","id":"toolu_fd2","name":"Bash","input":{"command":"~/.claude/scripts/next-candidates.sh --team TT --label specified"}}]}}
 {"type":"user","timestamp":"2026-11-13T03:01:00.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_fd2","content":"## Suggested next\n\n1. **TT-903** — \"c\""}]}}
+{"type":"assistant","timestamp":"2026-11-13T03:40:29.000Z","message":{"role":"assistant","id":"msg_fd4","model":"claude-opus-5","usage":{"input_tokens":10,"output_tokens":100},"content":[{"type":"tool_use","id":"toolu_fd4","name":"Bash","input":{"command":"zsh tmp/census/pool.sh"}}]}}
+{"type":"user","timestamp":"2026-11-13T03:40:30.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_fd4","content":"TT-907 Backlog"}]}}
 {"type":"assistant","timestamp":"2026-11-13T06:00:00.000Z","message":{"role":"assistant","id":"msg_fd3","model":"claude-opus-5","usage":{"input_tokens":10,"output_tokens":100},"content":[{"type":"tool_use","id":"toolu_fd3","name":"Bash","input":{"command":"linear-cli issues get TT-904 -o json"}}]}}
 {"type":"user","timestamp":"2026-11-13T06:00:02.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_fd3","content":"{\"identifier\":\"TT-904\"}"}]}}
 EOF
@@ -3133,14 +3143,14 @@ run35() { CLAUDE_PROJECTS_DIR="$WORK/projects" "$SCRIPT" --checkout "$CK35" --se
           CLAUDE_PROJECTS_DIR="$WORK/projects" "$SCRIPT" --checkout "$CK35" --sessions fc350001,fc350002 > "$MD35" 2>&1; }
 q35() { python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print($1)" "$J35"; }
 run35
-ck "census: a create result and a subagent's are the parent session's" "TT-901=fc350001@5.4 TT-902=fc350001@4.0" "$(q35 "' '.join(a['id'] + '=' + a['filed_by'] + '@' + str(a['delta_s']) for a in d['filings']['attributed'])")"
-ck "census: a pool read inside the window is named, not counted" "TT-903=fc350002@60.0" "$(q35 "' '.join(a['id'] + '=' + a['named_by'] + '@' + str(a['delta_s']) for a in d['filings']['named_only'])")"
+ck "census: a create result, a subagent's and a script-wrapped one are the session's" "TT-901=fc350001@5.4 TT-902=fc350001@4.0 TT-906=fc350001@9.0" "$(q35 "' '.join(a['id'] + '=' + a['filed_by'] + '@' + str(a['delta_s']) for a in d['filings']['attributed'])")"
+ck "census: a pool read or an unrelated script inside the window is named, not counted" "TT-903=fc350002@60.0 TT-907=fc350002@30.0" "$(q35 "' '.join(a['id'] + '=' + a['named_by'] + '@' + str(a['delta_s']) for a in d['filings']['named_only'])")"
 ck "census: a mention hours later and a teammate's row are excluded" "TT-904=operator-login TT-905=other-creator" "$(q35 "' '.join(a['id'] + '=' + a['kind'] for a in d['filings']['excluded'])")"
 ck "census: a row created before the fleet is no census row" "False" "$(q35 "'TT-700' in json.dumps(d['filings'])")"
-ck "census: R over the shipped set" "2.0 2.0" "$(q35 "str(d['filings']['census_filed_per_shipped']) + ' ' + str(d['history'][-1]['census_filed_per_shipped'])")"
-ck_has "census: report line" "**Filed (census)** — 2 of the 5 issue(s) in \`fleet-linear-window.json\` created since the fleet started were created by its sessions (\`fc350001\` x2)" "$MD35"
-ck_has "census: the uncounted rows are split and named" "Not counted: 1 under another creator (TT-905), 2 under the operator's login with no fleet create record (TT-904, TT-903); of these a fleet session named 1 inside the window with no create call behind it" "$MD35"
-ck_has "census: R on the line" "Census R = 2 / 1 shipped = **2.0**." "$MD35"
+ck "census: R over the shipped set" "3.0 3.0" "$(q35 "str(d['filings']['census_filed_per_shipped']) + ' ' + str(d['history'][-1]['census_filed_per_shipped'])")"
+ck_has "census: report line" "**Filed (census)** — 3 of the 7 issue(s) in \`fleet-linear-window.json\` created since the fleet started were created by its sessions (\`fc350001\` x3)" "$MD35"
+ck_has "census: the uncounted rows are split and named" "Not counted: 1 under another creator (TT-905), 3 under the operator's login with no fleet create record (TT-904, TT-903, TT-907); of these a fleet session named 2 inside the window with no create call behind it" "$MD35"
+ck_has "census: R on the line" "Census R = 3 / 1 shipped = **3.0**." "$MD35"
 ck_has "census: trend header appends R and ceil%" "| t/kloc | np% | R | ceil% |" "$MD35"
 # An export written before the fleet's last record is an earlier retro's: unmeasured, never a zero.
 touch -t 202611120000 "$CK35/tmp/fleet-linear-window.json"

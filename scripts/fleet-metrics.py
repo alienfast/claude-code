@@ -146,8 +146,11 @@ NO_CODE_LINE = re.compile(r"^NO-CODE:\s*([A-Z]+-\d+)", re.M)
 BASH_TIMEOUT_MOVED = re.compile(r"^Command did not complete within its (\d+)s timeout and was moved to the background", re.M)
 BASH_TIMEOUT_CEILING_S = 600
 LONG_FOREGROUND_S = 60
-# The filing paths an agent takes (standards/linear-filing.md); a create wrapped in a script the session wrote matches none.
+# The filing paths an agent takes (standards/linear-filing.md). A create wrapped in a script the session wrote matches none of them
+# in the call that runs it, so the script's name is kept when it is written (CREATE_CALL in its body) and matched when it is run.
 CREATE_CALL = re.compile(r"linear-create-child\.sh|linear-file-improvement\.sh|linear-cli\s+issues\s+create")
+SCRIPT_NAME = re.compile(r"[\w.-]+\.(?:sh|zsh|bash|py)\b")
+SCRIPT_REDIRECT = re.compile(r">\|?\s*[\"']?([^\s\"'|;&<>]+\.(?:sh|zsh|bash|py))\b")
 # Exported issues as (created epoch, identifier, whole-word pattern), sorted, with the epochs alone beside them for bisect. Set
 # once by set_census() before any transcript is scanned: a tool result is a filing witness only inside this window around the
 # issue's createdAt, so the scan checks the few issues created near each result instead of every id in every result.
@@ -667,6 +670,11 @@ def scan_transcript(path, agg, agent_type="main", description=""):
                     agg["visible_chars"][agent_type] += len(json.dumps(inp))
                 pending[b.get("id")] = (t, name, inp)
                 agg["tool_calls"] += 1
+                if name == "Bash" and CREATE_CALL.search(str(inp.get("command", ""))):
+                    agg["create_scripts"].update(p.rsplit("/", 1)[-1] for p in SCRIPT_REDIRECT.findall(inp["command"]))
+                elif name in ("Write", "Edit") and SCRIPT_NAME.search(str(inp.get("file_path", ""))) \
+                        and CREATE_CALL.search(str(inp.get("content") or inp.get("new_string") or "")):
+                    agg["create_scripts"].add(inp["file_path"].rsplit("/", 1)[-1])
                 # The second ship witness (see observed_ships). Main loop only: /finish runs inline there.
                 if name == "Bash" and agent_type == "main" and not r.get("isSidechain"):
                     for issue in SHIP_CALL.findall(str(inp.get("command", ""))):
@@ -747,8 +755,9 @@ def scan_transcript(path, agg, agent_type="main", description=""):
                     i = bisect_left(CENSUS_KEYS, at - CENSUS_AFTER_S)
                     while i < len(CENSUS) and CENSUS[i][0] <= at + CENSUS_BEFORE_S:
                         if CENSUS[i][2].search(body):
+                            cmd = str(inp.get("command", "")) if name == "Bash" else ""
                             agg["filing_witnesses"].append(
-                                (CENSUS[i][1], t, name == "Bash" and bool(CREATE_CALL.search(str(inp.get("command", ""))))))
+                                (CENSUS[i][1], t, bool(CREATE_CALL.search(cmd)), frozenset(SCRIPT_NAME.findall(cmd))))
                         i += 1
                 if name == "Bash" and agent_type == "main" and not r.get("isSidechain") \
                         and "finish-merge" in str(inp.get("command", "")):
@@ -943,8 +952,10 @@ def new_agg():
         "api_errors": Counter(), "api_error_lanes": Counter(), "api_error_times": [],
         # Main-loop foreground Bash calls of LONG_FOREGROUND_S or more, and how many of them ran to the tool's timeout ceiling.
         "bash_long": 0, "bash_ceiling": 0,
-        # (identifier, time, the result's own call was a create) per tool result naming an exported issue near its createdAt.
+        # (identifier, time, the result's own call was a create, the scripts that call names) per tool result naming an exported
+        # issue near its createdAt; and the scripts this session wrote with a create in them, which the third field misses.
         "filing_witnesses": [],
+        "create_scripts": set(),
         "dispatch": Counter(), "classifier_blocks": [], "classifier_unavailable": [], "gaps": [], "activity_times": [],
         "sleep_blind_s": 0.0, "sleep_blind_n": 0, "sleep_marker_s": 0.0, "sleep_marker_n": 0,
         "ship_tags": set(), "ship_outcomes": set(), "cancel_tags": set(), "subagents": 0,
@@ -1810,10 +1821,11 @@ def census_filings(sessions, linear_idx, census_path, shipped_count):
 
     The witness is the create call's own result: a tool result in one of the session's transcripts (a subagent's counts for its
     parent) naming the identifier as a whole word within CENSUS_BEFORE_S/CENSUS_AFTER_S of the issue's createdAt, whose paired
-    call ran a create. The earliest one wins. A mention inside the window is not a filing: on the 2026-11-12 fleet a sibling's
-    pool read named an issue 74s after another session created it, and the retro's own census query named two interactive
-    filings within a minute, so a result with no create call behind it is listed as `named_only` and never counted. Every agent
-    files under the operator's Linear login, so no Linear field separates these rows.
+    call ran a create, or a script the same session wrote with a create in it (2026-12-15: one session filed 15 follow-ups
+    through such a script, and R read 0.24 for a true 0.54). The earliest one wins. A mention inside the window is not a
+    filing: on the 2026-11-12 fleet a sibling's pool read named an issue 74s after another session created it, and the retro's
+    own census query named two interactive filings within a minute, so a result with no create call behind it is listed as
+    `named_only` and never counted. Every agent files under the operator's Linear login, so no Linear field separates these rows.
 
     Unmeasured, never zero, without a census export or with one written before the fleet's last record: the export outlives
     the retro that wrote it, so the first analyzer run of the next retro would otherwise read the previous fleet's census."""
@@ -1834,7 +1846,8 @@ def census_filings(sessions, linear_idx, census_path, shipped_count):
                           f"({max(lasts):%Y-%m-%d %H:%MZ}) — an earlier retro's census; re-run once Step 3 has rewritten it"}
     witnesses = {}
     for s in sessions:
-        for ident, t, by_create in s["agg"]["filing_witnesses"]:
+        for ident, t, direct, scripts in s["agg"]["filing_witnesses"]:
+            by_create = direct or bool(scripts & s["agg"]["create_scripts"])
             witnesses.setdefault(ident, []).append((t, s["run_key"], by_create))
     attributed, named_only, excluded = [], [], []
     for ident, rec in sorted(linear_idx.items(), key=lambda kv: (kv[1]["created_at"] or min(firsts), kv[0])):
@@ -3544,7 +3557,7 @@ def main():
               + (f" ({', '.join(others)})" if others else "") + f", {len(ops)} under the operator's login with no fleet create "
               f"record" + (f" ({', '.join(ops)})" if ops else "")
               + (f"; of these a fleet session named {len(filings['named_only'])} inside the window with no create call behind "
-                 f"it — a pool read, or a create wrapped in a script — so read those by hand: {named}" if named else "")
+                 f"it — a pool read, or a create run some other way — so read those by hand: {named}" if named else "")
               + (f". Census R = {made} / {len(all_shipped)} shipped = **{ratio}**.\n" if ratio is not None
                  else ". No shipped issue to form R against.\n"))
 

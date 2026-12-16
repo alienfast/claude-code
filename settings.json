@@ -149,7 +149,8 @@
       "ClaudeInChromeDomain(www.figma.com)",
       "ClaudeInChromeDomain(app.pr600.stg.basefund.com)",
       "mcp__claude-in-chrome__tabs_create_mcp",
-      "Bash(~/.claude/scripts/linear-set-state.sh:*)"
+      "Bash(~/.claude/scripts/linear-set-state.sh:*)",
+      "ClaudeInChromeDomain(www.chromatic.com)"
     ],
     "deny": [],
     "ask": [],
@@ -191,6 +192,19 @@
           {
             "type": "command",
             "command": "~/.claude/hooks/zsh-trap-guard.sh"
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/secret-print-guard.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "Read",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/secret-print-guard.sh"
           }
         ]
       },

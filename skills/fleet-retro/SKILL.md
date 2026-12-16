@@ -217,8 +217,8 @@ Independent of the transcripts, establish what the run really produced:
   analyzer attributes the census once the export below is written: its **Filed (census)** line (`filings` in the JSON)
   credits a row to the session whose create call's own result names it within two minutes of its `createdAt`, and lists
   the rest as another creator's, as the operator's with no fleet create record, or as `named_only` — a fleet session
-  named the id inside the window with no create call behind it (a pool read, or a create wrapped in a script the session
-  wrote). Chase a `named_only` or unexpected excluded row by hand: `grep -lw -- <ID>` finds the transcripts, then read
+  named the id inside the window with no create call behind it (a pool read; a create run through a script the session
+  wrote is credited). Chase a `named_only` or unexpected excluded row by hand: `grep -lw -- <ID>` finds the transcripts, then read
   the first record naming it as decoded text, never the raw line, where a result such as `EXIT=0\nBF-3248` hides the id
   from a whole-word match. Never attribute by first mention alone: fleet sessions name teammates' filings hours later
   while reading the pool (2026-11-10: three of five), and a sibling's pool read named one 74 seconds after another
