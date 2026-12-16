@@ -94,7 +94,7 @@ deterministic traps below with the fix in its message.
 - The harness runs a backgrounded Bash call as a zsh leader with the command's whole tree beneath it, all in one process
   group. `kill <leader-pid>` ends only the zsh: the tree is reparented to launchd and keeps running, and a test that had
   hung in a Python heredoc burned a core for four hours after its leader was killed. End the task by group,
-  `kill -- -<pgid>`, with `ps -o pgid= -p <pid>` to name the group and `ps -axo pid,pgid,command | awk '$2==<pgid>'` to
+  `kill -- -<pgid>`, with `ps -o pgid= -p <pid>` to name the group and `ps -axo pid,pgid,comm | awk '$2==<pgid>'` to
   confirm nothing survived.
 - The same shape decides which bound actually bounds: GNU `timeout` kills the group it created, while `kill <pid>`, a
   `perl alarm` and a watchdog that TERMs `$!` reach the direct child only. `run_bounded` in `lib/lint.sh` holds the
