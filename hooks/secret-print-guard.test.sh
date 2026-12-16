@@ -20,9 +20,16 @@ trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/repo/tools" "$WORK/repo/apps/api" "$WORK/plain"
 echo 'DUMMY_KEY=not-a-secret' > "$WORK/repo/.env.local"
 
+# Every case is bounded, and the bound kills the hook's whole process group: an analyzer that never returns must read as a FAIL
+# (rc=124), not hang the suite or leave a python spinning after it.
+bounded() {
+  perl -e '$p = fork; if (!$p) { setpgrp(0, 0); exec @ARGV } $SIG{ALRM} = sub { kill "KILL", -$p }; alarm 20; waitpid $p, 0;
+           exit($? & 127 ? 124 : $? >> 8)' "$@"
+}
+
 run_case() { # want desc json
   local want="$1" desc="$2" json="$3" out rc got
-  out=$(printf '%s' "$json" | ./secret-print-guard.sh 2>&1)
+  out=$(printf '%s' "$json" | bounded ./secret-print-guard.sh 2>&1)
   rc=$?
   got=ALLOW
   if [[ $rc -eq 2 ]]; then
@@ -109,6 +116,10 @@ echo "  fails open:"
 run_case ALLOW "49 no tool input"                   '{"tool_name":"Bash","note":"pgrep"}'
 run_case ALLOW "50 malformed JSON"                  '{"tool_input":{"command":"pgrep -fl rspec"'
 tb ALLOW "51 an unterminated quote"                 "echo 'pgrep -fl rspec"
+
+echo "  the .env.local walk ends on a path that never reaches /:"
+tb ALLOW "52 a Windows-form cwd"                    "bash -x ./tools/compose start_db" 'C:\Users\x\proj'
+tb ALLOW "53 a script path with two leading slashes" "bash -x //nonexistent/x.sh" "$WORK/plain"
 
 echo
 echo "$PASS passed / $FAIL failed"

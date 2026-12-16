@@ -183,7 +183,11 @@ def sources_env_file(ws, cwd):
         while d not in ("/", home, "."):
             if os.path.isfile(os.path.join(d, ".env.local")):
                 return True
-            d = os.path.dirname(d)
+            # A path that is not POSIX-absolute (a Windows cwd, a leading "//") never reaches "/": stop where dirname stops moving.
+            up = os.path.dirname(d)
+            if up in ("", d):
+                break
+            d = up
     return False
 
 def traces(ws):
