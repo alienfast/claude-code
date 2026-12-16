@@ -50,7 +50,9 @@ deterministic traps below with the fix in its message.
   `files=(dir/*.json(N)); echo ${#files}`. In a tool call `(N)` is literal text, since the harness starts each call with
   `setopt NO_BARE_GLOB_QUAL NO_EXTENDED_GLOB` (`ps -ww -o command= -p $$` shows it): `dir/*.json(N)` aborts with
   `no matches found` even when files match, and a `2>/dev/null | wc -l` count of it reads zero. There, count with
-  `find dir -maxdepth 1 -name '*.json' | wc -l` or `setopt nullglob; files=(dir/*.json); echo ${#files}`.
+  `find dir -maxdepth 1 -name '*.json' | wc -l` or `setopt nullglob; files=(dir/*.json); echo ${#files}`. Every other
+  qualifier is literal there too: `dir/*(/)` aborts the call with `bad pattern` and `dir/*(.)` with `no matches found`.
+  Match directories with `dir/*/`.
 
 ## Redirects
 
