@@ -36,8 +36,13 @@ cmd = os.environ["COMMAND"]
 EXECUTOR = r"\b(?:ba|z|k)?sh\s+-[A-Za-z]*c\b|\beval\b|\bxargs\b"
 scan = cmd if re.search(EXECUTOR, cmd) else re.sub(r"\x27[^\x27]*\x27|\"[^\"]*\"", " ", cmd)
 
-# `issues` has the alias `i`; both reach the same create.
-if not re.search(r"\blinear-cli\s+(?:issues|i)\s+create\b", scan):
+# `issues` has the alias `i`; both reach the same create. A create statement carrying --help or -h
+# only prints usage, so it is no filing; the test is per statement, so a help call earlier in a
+# chain never excuses a real create later in it.
+CREATE = r"\blinear-cli\s+(?:issues|i)\s+create\b"
+HELP = r"(^|\s)(?:--help|-h)(\s|$)"
+statements = re.split(r"&&|\|\||[;|\n]", scan)
+if not any(re.search(CREATE, s) and not re.search(HELP, s) for s in statements):
     sys.exit(0)
 
 # Any explicit state satisfies the guard. Deliberately generous — one --state/-s anywhere in the
