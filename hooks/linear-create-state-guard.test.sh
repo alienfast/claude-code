@@ -36,6 +36,7 @@ t BLOCK "3 issues alias i, no state"                                'linear-cli 
 t BLOCK "4 quotes are not a bypass under bash -c"                   'bash -c "linear-cli issues create --team BF -d - \"T\""'
 t BLOCK "5 --state only inside the quoted title"                    'linear-cli issues create "add --state flag to helper" --team BF -d -'
 t BLOCK "6 chained after another command"                           'cat tmp/body.md | linear-cli issues create "T" --team BF -d - && echo filed'
+t BLOCK "19 a help call earlier in a chain never excuses a later create" 'linear-cli issues create --help | head -5; linear-cli issues create "T" --team BF -d -'
 
 echo "  must ALLOW:"
 t ALLOW "7 explicit --state"                                        'linear-cli issues create --team BF --state Backlog -d - "T"'
@@ -48,6 +49,8 @@ t ALLOW "13 projects create is not an issues create"                'linear-cli 
 t ALLOW "14 search mentioning create in the query"                  'linear-cli search issues "create state" -o json'
 t ALLOW "15 no linear-cli at all"                                   'git status --short'
 t ALLOW "16 docs edit quoting the bare-create anti-pattern"         "echo 'never a raw linear-cli issues create' >> tmp/notes.md"
+t ALLOW "17 real 2026-12 fleet shape: --help is usage, not a filing" 'linear-cli issues create --help 2>&1 | head -40; sed -n 1,60p ~/.claude/standards/linear-filing.md'
+t ALLOW "18 short -h"                                               'linear-cli i create -h'
 
 echo
 echo "passed: $PASS   failed: $FAIL"
