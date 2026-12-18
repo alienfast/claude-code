@@ -247,6 +247,7 @@ INJECTED_API = "killed by an API error ("
 # bracketed suffix ([1m]) and a trailing -YYYYMMDD date, then requires an exact key: an unlisted model
 # — a new point release included — is reported unpriced, never billed at its base model's price.
 PRICES = {
+    "claude-fable-5-2": (8.00, 40.00, 0.20),
     "claude-fable-5-1": (10.00, 50.00, 0.25),
     "claude-fable-5": (10.00, 50.00, 1.00),
     "claude-opus-5-5": (4.00, 20.00, 0.20),
