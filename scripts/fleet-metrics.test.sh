@@ -3071,6 +3071,21 @@ ck "transient 5h: the weekly peak is untouched"    "92" "$(q34 "d['windows']['re
 ck_has "transient 5h: the readings line names it"  "A five_hour window showed on 2 of the 17 reading(s) the fleet took in one 5h block (1% at" "$MD34"
 ck_has "transient 5h: says why there is no verdict" "**Headroom verdict** — none: the account reports no five_hour window" "$MD34"
 ck_lacks "transient 5h: no fit is printed"         "would have fit" "$MD34"
+# The weekly meter is this account's only gauge. One key, 30% to 92% over 21 readings. Session-hours are each session's own
+# span clipped to the key's first and last reading: 23:54:00 to 13:20:25 for the first, 23:55:58 to 13:06:37 for the second.
+ck "weekly-only: one key, first to last"            "ultra@example.com 30 92 62 21 13.4" \
+  "$(q34 "' '.join(str(d['windows']['weekly']['keys'][0][k]) for k in ('account','first_pct','last_pct','points','readings','span_h'))")"
+ck "weekly-only: scoped session-hours and rate"    "26.6 2.33 0 None" \
+  "$(q34 "' '.join(str(d['windows']['weekly']['keys'][0][k]) for k in ('session_hours','points_per_session_hour','shipped','points_per_shipped'))")"
+ck "weekly-only: the fleet figure is the one key"  "62 26.6 2.33 None None" \
+  "$(q34 "' '.join(str(d['windows']['weekly'][k]) for k in ('points','session_hours','points_per_session_hour','points_per_shipped','withheld'))")"
+ck "weekly-only: the trend row carries it"         "62 2.33 None" \
+  "$(q34 "' '.join(str(d['history'][-1][k]) for k in ('seven_day_points','seven_day_points_per_session_hour','seven_day_points_per_shipped'))")"
+ck_has "weekly-only: the readings line prints it"  "\`ultra@example.com\` (week resetting 2026-11-14T01:00:00.000Z) 30% → 92%, **+62 point(s)** over 13.4h, 26.6 fleet session-hours on it (2.33 points per session-hour)." "$MD34"
+ck_has "weekly-only: the verdict points at it"     "so there is no 5h block to size. The weekly movement on the line above is the account-side figure" "$MD34"
+ck_has "weekly-only: the trend column"             "| ceil% | wk/h |" "$MD34"
+ck_has "weekly-only: the trend cell"               "| 2.33 |" "$MD34"
+ck_lacks "weekly-only: one key prints no fleet sum" "Fleet: **" "$MD34"
 for k in uf340001 uf340002; do
   python3 -c "
 import json,sys
@@ -3331,6 +3346,117 @@ ck_has "tick cost: trend legend says hold ticks move \$/Mtok out" "and so do hol
 ck_has "tick cost: trend legend points at the net-of-ticks figure" "read it net of the Totals line's no-pick tick cost" "$MDC"
 ck_lacks "tick cost: trend legend names no single driver" "names the driver" "$MDC"
 ck_lacks "tick cost: a fleet with no ticks has no clause" "the no-pick ticks cost" "$MD"
+
+# ---- 39. the weekly meter's movement, per account and weekly window ----
+# The rows are the three shapes the writer emits (mods/rate-limits/hooks/limits.ts historyLine, counted on this machine's
+# histories 2026-12-18): measured_at and windows; those with account; those with account and switched_from.
+CK39="$WORK/ck39"; mkdir -p "$CK39/tmp"
+git -C "$CK39" init -q 2>/dev/null
+git -C "$CK39" -c user.email=t@t -c user.name=t commit -q --allow-empty -m "init"
+M39="$(git -C "$CK39" rev-parse --show-toplevel | sed 's/[^A-Za-z0-9]/-/g')"
+mkdir -p "$WORK/projects/$M39"
+mk39() { # mk39 <run key> <first activity> <last activity> <shipped json> [<ship time> <issue>]...
+  local key="$1" first="$2" last="$3" shipped="$4"; shift 4
+  echo "{\"mode\": \"loop\", \"status\": \"drained\", \"reason\": \"deadline\", \"shipped\": $shipped, \"canceled\": [], \"skipped\": [], \"failed\": []}" > "$CK39/tmp/auto-state-$key.json"
+  {
+    printf '{"type":"user","timestamp":"%s","message":{"role":"user","content":"<command-name>/loop</command-name><command-args>/auto backlog</command-args>"}}\n' "$first"
+    while [ $# -ge 2 ]; do
+      printf '{"type":"assistant","timestamp":"%s","message":{"role":"assistant","id":"msg_%s_%s","model":"claude-opus-5","usage":{"input_tokens":10,"output_tokens":100},"content":[{"type":"text","text":"SHIPPED-MERGE: %s"}]}}\n' "$1" "$key" "$2" "$2"
+      shift 2
+    done
+    printf '{"type":"assistant","timestamp":"%s","message":{"role":"assistant","id":"msg_%s_end","model":"claude-opus-5","usage":{"input_tokens":10,"output_tokens":100},"content":[{"type":"text","text":"working"}]}}\n' "$last" "$key"
+  } > "$WORK/projects/$M39/$key-0000.jsonl"
+}
+run39() { # run39 <sessions>
+  CLAUDE_PROJECTS_DIR="$WORK/projects" "$SCRIPT" --checkout "$CK39" --sessions "$1" --json > "$J39" 2>/dev/null
+  CLAUDE_PROJECTS_DIR="$WORK/projects" "$SCRIPT" --checkout "$CK39" --sessions "$1" > "$MD39" 2>&1
+}
+J39="$WORK/out39.json"; MD39="$WORK/out39.md"
+q39() { python3 -c "import json,sys; d=json.load(open(sys.argv[1])); W=d['windows']['weekly']; K=W['keys']; print($1)" "$J39"; }
+
+# 39a. A fleet that rotates. Two sessions leave a@ at 93% and 94% and land on b@ a minute apart (switched_from rows), so
+# the keys interleave in time; the second session's last a@ row carries a five_hour window too. A third session's history
+# names no account. The second session's final row is its only reading of c@. Outside the fleet, zz390009 reads b@ inside
+# the b@ span and a@ after the a@ span closed. Last minus first across the fleet would read 5 - 90.
+mk39 wk390001 2026-12-02T04:00:00.000Z 2026-12-02T10:05:00.000Z '["TT-391", "TT-392"]' 2026-12-02T04:30:00.000Z TT-391 2026-12-02T09:00:00.000Z TT-392
+mk39 wk390002 2026-12-02T04:00:00.000Z 2026-12-02T10:05:00.000Z '["TT-393"]' 2026-12-02T09:30:00.000Z TT-393
+mk39 wk390003 2026-12-02T04:00:00.000Z 2026-12-02T10:05:00.000Z '[]'
+cat > "$RATE_LIMITS_DIR/wk390001-0000.jsonl" <<'EOF'
+{"measured_at":"2026-12-02T04:01:00.000Z","account":"a@example.com","windows":[{"kind":"seven_day","percentUsed":90,"resetsAt":"2026-12-03T01:00:00.000Z"}]}
+{"measured_at":"2026-12-02T05:01:00.000Z","account":"a@example.com","windows":[{"kind":"seven_day","percentUsed":93,"resetsAt":"2026-12-03T01:00:00.000Z"}]}
+{"measured_at":"2026-12-02T06:01:00.000Z","account":"b@example.com","switched_from":"a@example.com","windows":[{"kind":"seven_day","percentUsed":10,"resetsAt":"2026-12-08T05:00:00.000Z"}]}
+{"measured_at":"2026-12-02T10:01:00.000Z","account":"b@example.com","windows":[{"kind":"seven_day","percentUsed":30,"resetsAt":"2026-12-08T05:00:00.000Z"}]}
+EOF
+cat > "$RATE_LIMITS_DIR/wk390002-0000.jsonl" <<'EOF'
+{"measured_at":"2026-12-02T04:02:00.000Z","account":"a@example.com","windows":[{"kind":"seven_day","percentUsed":90,"resetsAt":"2026-12-03T01:00:00.000Z"}]}
+{"measured_at":"2026-12-02T05:02:00.000Z","account":"a@example.com","windows":[{"kind":"five_hour","percentUsed":1,"resetsAt":"2026-12-02T08:00:00.000Z"},{"kind":"seven_day","percentUsed":94,"resetsAt":"2026-12-03T01:00:00.000Z"}]}
+{"measured_at":"2026-12-02T06:02:00.000Z","account":"b@example.com","switched_from":"a@example.com","windows":[{"kind":"seven_day","percentUsed":10,"resetsAt":"2026-12-08T05:00:00.000Z"}]}
+{"measured_at":"2026-12-02T09:02:00.000Z","account":"b@example.com","windows":[{"kind":"seven_day","percentUsed":28,"resetsAt":"2026-12-08T05:00:00.000Z"}]}
+{"measured_at":"2026-12-02T10:03:00.000Z","account":"c@example.com","switched_from":"b@example.com","windows":[{"kind":"seven_day","percentUsed":5,"resetsAt":"2026-12-06T11:00:00.000Z"}]}
+EOF
+cat > "$RATE_LIMITS_DIR/wk390003-0000.jsonl" <<'EOF'
+{"measured_at":"2026-12-02T04:03:00.000Z","windows":[{"kind":"seven_day","percentUsed":50,"resetsAt":"2026-12-05T09:00:00.000Z"}]}
+{"measured_at":"2026-12-02T08:03:00.000Z","windows":[{"kind":"seven_day","percentUsed":53,"resetsAt":"2026-12-05T09:00:00.000Z"}]}
+EOF
+cat > "$RATE_LIMITS_DIR/zz390009-0000.jsonl" <<'EOF'
+{"measured_at":"2026-12-02T07:00:00.000Z","account":"a@example.com","windows":[{"kind":"seven_day","percentUsed":95,"resetsAt":"2026-12-03T01:00:00.000Z"}]}
+{"measured_at":"2026-12-02T08:00:00.000Z","account":"b@example.com","windows":[{"kind":"seven_day","percentUsed":22,"resetsAt":"2026-12-08T05:00:00.000Z"}]}
+EOF
+run39 wk390001,wk390002,wk390003
+ck "weekly keys: grouped by key, the single reading dropped" "a@example.com None b@example.com" "$(q39 "' '.join(str(k['account']) for k in K)")"
+ck "weekly keys: first, last and points"            "90>94:4 50>53:3 10>30:20" "$(q39 "' '.join(f\"{k['first_pct']}>{k['last_pct']}:{k['points']}\" for k in K)")"
+ck "weekly keys: readings and span"                 "4/1.0 2/4.0 4/4.0" "$(q39 "' '.join(f\"{k['readings']}/{k['span_h']}\" for k in K)")"
+# a@: both sessions from 04:01 to 05:02. b@: the first session 06:01 to 10:01, the second 06:02 to 10:01 (it left for c@ at 10:03).
+ck "weekly keys: session-hours on the key"          "2.0 4.0 8.0" "$(q39 "' '.join(str(k['session_hours']) for k in K)")"
+ck "weekly keys: ships landed on the key"           "1 0 2" "$(q39 "' '.join(str(k['shipped']) for k in K)")"
+ck "weekly keys: points per session-hour"           "1.97 0.75 2.51" "$(q39 "' '.join(str(k['points_per_session_hour']) for k in K)")"
+ck "weekly keys: points per ship"                   "4.0 None 10.0" "$(q39 "' '.join(str(k['points_per_shipped']) for k in K)")"
+ck "weekly keys: outside readers inside the span"   "[] [] ['zz390009']" "$(q39 "' '.join(str([o['run_key'] for o in k['other_sessions']]) for k in K)")"
+ck "weekly keys: no fleet figure across accounts"   "None None None" "$(q39 "' '.join(str(W[k]) for k in ('points','points_per_session_hour','points_per_shipped'))")"
+ck "weekly keys: says why"                          "the fleet read more than one account, and points on two meters do not add" "$(q39 "W['withheld']")"
+ck "weekly keys: the trend row stays empty"         "None None None" \
+  "$(q39 "' '.join(str(d['history'][-1][k]) for k in ('seven_day_points','seven_day_points_per_session_hour','seven_day_points_per_shipped'))")"
+ck "weekly keys: the two-window row is a 5h transient" "1 None" \
+  "$(q39 "' '.join(str(x) for x in (d['windows']['readings']['five_hour_transient']['percent'], d['windows']['readings']['peaks'].get('five_hour')))")"
+ck_has "weekly keys: the readings line, with the outside reader" "\`b@example.com\` (week resetting 2026-12-08T05:00:00.000Z) 10% → 30%, **+20 point(s)** over 4.0h, 8.0 fleet session-hours on it (2.51 points per session-hour), 2 ship(s) (10.0 points per ship), read by 1 session(s) outside the fleet too: \`zz390009\` (project unknown)." "$MD39"
+ck_has "weekly keys: an account-less key is named so" "\`account not recorded\` (week resetting 2026-12-05T09:00:00.000Z) 50% → 53%, **+3 point(s)** over 4.0h" "$MD39"
+ck_has "weekly keys: the line says no fleet figure"  "No fleet figure: the fleet read more than one account, and points on two meters do not add." "$MD39"
+ck_lacks "weekly keys: no first-to-last delta"       "-85" "$MD39"
+ck_lacks "weekly keys: no sum across accounts"       "Fleet: **" "$MD39"
+
+# 39b. One account across its weekly reset: 95% to 99%, then 0% to 12% on the next week. The two keys sum, and the hour
+# between the last reading of one week and the first of the next is in neither span. Last minus first would read 12 - 95.
+mk39 wk39b001 2026-12-02T04:00:00.000Z 2026-12-02T12:00:00.000Z '["TT-394", "TT-395"]' 2026-12-02T05:00:00.000Z TT-394 2026-12-02T09:00:00.000Z TT-395
+cat > "$RATE_LIMITS_DIR/wk39b001-0000.jsonl" <<'EOF'
+{"measured_at":"2026-12-02T04:10:00.000Z","account":"d@example.com","windows":[{"kind":"seven_day","percentUsed":95,"resetsAt":"2026-12-02T07:00:00.000Z"}]}
+{"measured_at":"2026-12-02T06:10:00.000Z","account":"d@example.com","windows":[{"kind":"seven_day","percentUsed":99,"resetsAt":"2026-12-02T07:00:00.000Z"}]}
+{"measured_at":"2026-12-02T07:10:00.000Z","account":"d@example.com","windows":[{"kind":"seven_day","percentUsed":0,"resetsAt":"2026-12-09T07:00:00.000Z"}]}
+{"measured_at":"2026-12-02T11:10:00.000Z","account":"d@example.com","windows":[{"kind":"seven_day","percentUsed":12,"resetsAt":"2026-12-09T07:00:00.000Z"}]}
+EOF
+run39 wk39b001
+ck "weekly reset: two keys on one account"          "95>99:4/2.0h/1 0>12:12/4.0h/1" "$(q39 "' '.join(f\"{k['first_pct']}>{k['last_pct']}:{k['points']}/{k['session_hours']}h/{k['shipped']}\" for k in K)")"
+ck "weekly reset: the fleet figure sums them"       "16 6.0 2 2.67 8.0 None" \
+  "$(q39 "' '.join(str(W[k]) for k in ('points','session_hours','shipped','points_per_session_hour','points_per_shipped','withheld'))")"
+ck "weekly reset: the trend row"                    "16 2.67 8.0" \
+  "$(q39 "' '.join(str(d['history'][-1][k]) for k in ('seven_day_points','seven_day_points_per_session_hour','seven_day_points_per_shipped'))")"
+ck_has "weekly reset: the line prints the sum"      "Fleet: **16 points over 6.0 session-hours, 2.67 per session-hour**, 8.0 per ship." "$MD39"
+ck_has "weekly reset: the trend cell"               "| 2.67 |" "$MD39"
+ck_lacks "weekly reset: no first-to-last delta"     "-83" "$MD39"
+
+# 39c. A fall inside one key. 45% to 44% is the meter's own granularity and stays in the segment; 44% to 20% is a login that
+# moved without a switched_from row, so the key splits there and the fleet figure is withheld.
+mk39 wk39c001 2026-12-02T04:00:00.000Z 2026-12-02T08:00:00.000Z '[]'
+cat > "$RATE_LIMITS_DIR/wk39c001-0000.jsonl" <<'EOF'
+{"measured_at":"2026-12-02T04:10:00.000Z","account":"e@example.com","windows":[{"kind":"seven_day","percentUsed":40,"resetsAt":"2026-12-07T03:00:00.000Z"}]}
+{"measured_at":"2026-12-02T05:10:00.000Z","account":"e@example.com","windows":[{"kind":"seven_day","percentUsed":45,"resetsAt":"2026-12-07T03:00:00.000Z"}]}
+{"measured_at":"2026-12-02T05:20:00.000Z","account":"e@example.com","windows":[{"kind":"seven_day","percentUsed":44,"resetsAt":"2026-12-07T03:00:00.000Z"}]}
+{"measured_at":"2026-12-02T06:10:00.000Z","account":"e@example.com","windows":[{"kind":"seven_day","percentUsed":20,"resetsAt":"2026-12-07T03:00:00.000Z"}]}
+{"measured_at":"2026-12-02T07:10:00.000Z","account":"e@example.com","windows":[{"kind":"seven_day","percentUsed":26,"resetsAt":"2026-12-07T03:00:00.000Z"}]}
+EOF
+run39 wk39c001
+ck "weekly fall: the key splits at the fall"        "40>44:4/3 20>26:6/2" "$(q39 "' '.join(f\"{k['first_pct']}>{k['last_pct']}:{k['points']}/{k['readings']}\" for k in K)")"
+ck "weekly fall: no fleet figure"                   "None None" "$(q39 "' '.join(str(W[k]) for k in ('points','points_per_session_hour'))")"
+ck_has "weekly fall: the line says why"             "No fleet figure: a reading fell by more than a point inside one weekly window" "$MD39"
 
 echo
 echo "$PASS passed / $FAIL failed / $SKIP skipped"

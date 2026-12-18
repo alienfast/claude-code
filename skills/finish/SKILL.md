@@ -162,6 +162,17 @@ linear-cli issues get PL-12 --output json
 
 Decide which `- [ ]` items this session completed. Post nothing yet — Step 5 sends description and comment together.
 
+A criterion that names what a surface shows ("the rows include…", "the page says…") is completed by evidence at that
+surface: an assertion on what it renders, or an assertion at a lower layer together with a read of every consumer
+between that layer and the surface that finds none filtering or replacing the value. A test of the request's variables,
+or of the function that computes the rows, proves that layer and nothing past it. The lowest-layer test
+`standards/issue-spec.md` asks for stays where it is; the read is what carries it to the surface, so add no second arm
+for it. When a consumer in the way drops the value, leave the box open, name the consumer and the input that triggers
+it under Step 4's Notes, and resolve the gap to an issue ID there as a filing promise (`needs decision` when the filter
+is deliberate). The open box does not hold the ship: Step 8 gates on the verdict alone. (2026-12-17: a ticked
+"contributes to the rows" rested on a test of the computing function; a filter one consumer later showed 0 of 12 rows,
+and three more ships touched the view before the gap was filed.)
+
 ### Step 4: Generate Completion Comment
 
 **Every `<...>` token is a substitution site — resolve it before posting; never send a literal placeholder to Linear.**

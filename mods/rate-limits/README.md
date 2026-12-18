@@ -39,9 +39,10 @@ window moved (`{"measured_at", "account", "windows"}`, the same windows as above
 the session, carrying the account left as `switched_from` — the moment cswap's auto-switch landed on a running session, dated
 from the session's own traffic. The snapshot cannot say how full the 5-hour window got while a fleet ran — the 2026-10-12
 retro had only a reading from two days earlier to estimate headroom from — and one file per session means concurrent sessions
-never race a shared file. `scripts/fleet-metrics.py` reads a fleet's files for each session's peak `five_hour` reading, and
-`scripts/fleet-headroom.sh --session <id>` reads a session's last line as its account's current 5h reading at pick time (the
-account it is on, switch or no switch), falling back to the snapshot. Both read `windows` and ignore the other keys. A reload
+never race a shared file. `scripts/fleet-metrics.py` reads a fleet's files for each window's peak and for the weekly meter's
+movement per `account` and weekly window, and `scripts/fleet-headroom.sh --session <id>` reads a session's last line as its
+account's current 5h reading at pick time (the account it is on, switch or no switch), falling back to the snapshot. The gate
+reads `windows` and `measured_at`; the analyzer reads `account` as well, and neither reads `switched_from`. A reload
 resumes the session's file rather than starting it over. Nothing prunes these files (the mod API has no delete); each holds at
 most a few hundred short lines.
 

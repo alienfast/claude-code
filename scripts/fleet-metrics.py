@@ -33,7 +33,8 @@ RATELIMITED answers in tool results — were added 2026-10-16; older rows carry 
 neither, and the tests-rose flag stays silent against one. `census_filed_per_shipped` (the trend's `R`) and
 `bash_ceiling_share` (`ceil%`), with the per-session `api err` and `ceiling` columns, were added 2026-11-13; older rows carry
 none. `nopick_requests`, `nopick_output_tokens` and `nopick_est_cost_usd` — the main-loop cost of the `AUTO-CONTINUE: no pick`
-iterations — were added 2026-12-09; older rows carry none.)
+iterations — were added 2026-12-09; older rows carry none. `seven_day_points` with its per-session-hour and per-shipped rates
+(the trend's `wk/h`), the weekly meter's movement, was added 2026-12-18; older rows carry none.)
 
 WHAT IT READS
   <checkout>/tmp/auto-state-<runKey>.json   run bookkeeping written by /auto Step 4
@@ -1517,9 +1518,9 @@ def boundary_compactions(checkout, run_key):
 def rate_limit_peaks(run_key):
     """The highest reading of each window in a session's mods/rate-limits history, with when it was taken and the account it
     metered (the row's `account`, absent before the mod recorded one), plus every five_hour reading with its resetsAt and the
-    start of the 5h block it fell in (that resetsAt less five hours), and every reading as (time, account, carried a five_hour
-    window); None without one."""
-    peaks, five_hour, rows, n = {}, [], [], 0
+    start of the 5h block it fell in (that resetsAt less five hours), every seven_day reading with its resetsAt, and every
+    reading as (time, account, carried a five_hour window); None without one."""
+    peaks, five_hour, seven_day, rows, n = {}, [], [], [], 0
     for p in sorted(RATE_LIMITS_DIR.glob(f"{run_key}*.jsonl")):
         try:
             lines = p.read_text(encoding="utf-8").splitlines()
@@ -1544,8 +1545,11 @@ def rate_limit_peaks(run_key):
                     five_hour.append({"percent": pct, "at": row.get("measured_at"), "account": row.get("account"),
                                       "resets_at": w.get("resetsAt"),
                                       "block_start": reset - timedelta(hours=5) if reset else None})
+                elif kind == "seven_day":
+                    seven_day.append({"percent": pct, "at": row.get("measured_at"), "account": row.get("account"),
+                                      "resets_at": w.get("resetsAt")})
             rows.append((ts(row.get("measured_at")), row.get("account"), carried))
-    return {"readings": n, "peaks": peaks, "five_hour": five_hour, "rows": rows} if n else None
+    return {"readings": n, "peaks": peaks, "five_hour": five_hour, "seven_day": seven_day, "rows": rows} if n else None
 
 
 def fleet_rate_limit_peaks(sessions, fleet_first):
@@ -1670,6 +1674,122 @@ def headroom_verdict(sessions, fleet_rl):
             "other_sessions": [{"run_key": k, "project": project_label(k)} for k in others],
             "pct_per_session": round(pk["percent"] / n, 1), "pct_per_session_hour": round(per_session_hour, 2),
             "fits_sessions": fits, "more_sessions": fits - n}
+
+
+# The weekly meter reads in whole points and sessions on one account read it moments apart, so a one-point step down is its
+# granularity. A larger fall inside one (account, resetsAt) is a login that moved without the history recording it.
+WEEKLY_FALL_POINTS = 1
+
+
+def week_readers(keys, exclude):
+    """For each (account, resetsAt) in `keys`, the sessions outside `exclude` whose mods/rate-limits history read that
+    seven_day window, with when they read it: the machine's other fleets and interactive sessions on the same weekly meter."""
+    found = {k: {} for k in keys}
+    for p in sorted(RATE_LIMITS_DIR.glob("*.jsonl")):
+        run = p.stem[:8]
+        if run in exclude:
+            continue
+        try:
+            lines = p.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            at = ts(row.get("measured_at"))
+            if not at:
+                continue
+            for w in row.get("windows") or []:
+                key = (row.get("account"), w.get("resetsAt"))
+                if w.get("kind") == "seven_day" and key in found:
+                    found[key].setdefault(run, []).append(at)
+    return found
+
+
+def weekly_movement(sessions, landings):
+    """How far the weekly (seven_day) meter moved while the fleet ran, per account and weekly window; None when no window
+    was read twice. Readings group by (account, resetsAt), never by time: a fleet that rotates accounts or crosses a weekly
+    reset reads several meters and its sessions change over at different moments, so last minus first is not a movement
+    (of the 20 fleets recorded by 2026-12-17, 12 read more than one key and that difference was negative in four; on
+    2026-11-13 it read 11 where the two keys moved 84 and 21). A fall inside a key starts a new segment, and a segment of
+    one reading measures nothing.
+
+    Session-hours and ships are the fleet's own while on the key inside the segment's span: a session is on a key from each
+    reading of it to its next reading of any key, its first reading reaching back to its first activity and its last forward
+    to its last. The fleet figures sum segments only when every one names the same account and no key fell, since points
+    on two accounts are two meters, and `withheld` says why they are empty."""
+    timelines, by_key = {}, {}
+    for s in sessions:
+        rows = [{**r, "when": ts(r["at"])} for r in (s.get("rate_limit_peaks") or {}).get("seven_day") or []]
+        rows = sorted((r for r in rows if r["when"]), key=lambda r: r["when"])
+        if not rows:
+            continue
+        first, last = s["agg"]["first"], s["agg"]["last"]
+        spans = []
+        for i, r in enumerate(rows):
+            start = min(r["when"], first) if i == 0 and first else r["when"]
+            end = rows[i + 1]["when"] if i + 1 < len(rows) else max(r["when"], last or r["when"])
+            spans.append(((r["account"], r["resets_at"]), start, end))
+        timelines[s["run_key"]] = spans
+        for r in rows:
+            by_key.setdefault((r["account"], r["resets_at"]), []).append(r)
+
+    measured, fell = [], False
+    for key, rows in by_key.items():
+        rows.sort(key=lambda r: r["when"])
+        runs = [[rows[0]]]
+        for r in rows[1:]:
+            if r["percent"] < runs[-1][-1]["percent"] - WEEKLY_FALL_POINTS:
+                runs.append([r])
+            else:
+                runs[-1].append(r)
+        fell = fell or len(runs) > 1
+        measured += [(key, run) for run in runs if len(run) > 1]
+    if not measured:
+        return None
+
+    def key_at(spans, when):
+        on = None
+        for key, start, end in spans:
+            if start <= when <= end:
+                on = key
+        return on
+
+    readers = week_readers({key for key, _ in measured}, {s["run_key"] for s in sessions})
+    segments, hours_all = [], 0.0
+    for key, run in sorted(measured, key=lambda m: m[1][0]["when"]):
+        a, b = run[0]["when"], run[-1]["when"]
+        hours = sum(max(0.0, (min(end, b) - max(start, a)).total_seconds())
+                    for spans in timelines.values() for k, start, end in spans if k == key) / 3600
+        ships = sum(1 for run_key, spans in timelines.items() for when in (landings.get(run_key) or {}).values()
+                    if a <= when <= b and key_at(spans, when) == key)
+        points = run[-1]["percent"] - run[0]["percent"]
+        others = sorted(k for k, ats in readers[key].items() if any(a <= at <= b for at in ats))
+        hours_all += hours
+        segments.append({
+            "account": key[0], "resets_at": key[1], "first_pct": run[0]["percent"], "last_pct": run[-1]["percent"],
+            "points": points, "first_at": run[0]["at"], "last_at": run[-1]["at"],
+            "span_h": round((b - a).total_seconds() / 3600, 1), "readings": len(run),
+            "session_hours": round(hours, 1), "shipped": ships,
+            "points_per_session_hour": round(points / hours, 2) if round(hours, 1) else None,
+            "points_per_shipped": round(points / ships, 2) if ships else None,
+            "other_sessions": [{"run_key": k, "project": project_label(k)} for k in others]})
+
+    accounts = {seg["account"] for seg in segments}
+    withheld = ("the fleet read more than one account, and points on two meters do not add" if len(accounts) > 1 else
+                "the readings name no account, so nothing says they are one meter" if None in accounts else
+                "a reading fell by more than a point inside one weekly window, a login that moved unrecorded, so its "
+                "segments may be two meters" if fell else None)
+    out = {"keys": segments, "points": None, "session_hours": None, "shipped": None, "points_per_session_hour": None,
+           "points_per_shipped": None, "withheld": withheld}
+    if not withheld:
+        points, ships = sum(seg["points"] for seg in segments), sum(seg["shipped"] for seg in segments)
+        out.update({"points": points, "session_hours": round(hours_all, 1), "shipped": ships,
+                    "points_per_session_hour": round(points / hours_all, 2) if round(hours_all, 1) else None,
+                    "points_per_shipped": round(points / ships, 2) if ships else None})
+    return out
 
 
 def fleet_api_errors(sessions):
@@ -2970,6 +3090,7 @@ def main():
     fleet_boundary = fleet_boundary_compactions(sessions, len(all_shipped))
     fleet_rl = fleet_rate_limit_peaks(sessions, fleet_first)
     fleet_headroom = headroom_verdict(sessions, fleet_rl)
+    fleet_weekly = weekly_movement(sessions, landings)
     api_err = fleet_api_errors(sessions)
     headline = {
         "recorded_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -3022,6 +3143,9 @@ def main():
         "non_judgment_token_share": fleet_lanes["non_judgment_token_share"] if fleet_lanes else None,
         "peak_five_hour_pct": (fleet_rl["peaks"].get("five_hour") or {}).get("percent") if fleet_rl else None,
         "five_hour_fits_sessions": fleet_headroom["fits_sessions"] if fleet_headroom else None,
+        "seven_day_points": fleet_weekly["points"] if fleet_weekly else None,
+        "seven_day_points_per_session_hour": fleet_weekly["points_per_session_hour"] if fleet_weekly else None,
+        "seven_day_points_per_shipped": fleet_weekly["points_per_shipped"] if fleet_weekly else None,
     }
 
     # Burn against the moving windows the account actually meters. /auto-prep sizes a fleet from
@@ -3315,6 +3439,7 @@ def main():
                 "peak_168h_window_start": peak_wk_at.isoformat() if peak_wk_at else None,
                 "readings": fleet_rl,
                 "headroom": fleet_headroom,
+                "weekly": fleet_weekly,
                 "session_hours": round(session_hours, 2),
                 "peak_5h_concurrency": peak_5h_concurrency,
                 "output_tokens_per_session_hour_at_peak": peak_5h_rate,
@@ -3746,18 +3871,45 @@ def main():
         transient_note = (f" A five_hour window showed on {tr['readings']} of the {tr['of']} reading(s) the fleet took in one 5h "
                           f"block ({tr['percent']}% at {tr.get('at') or '?'}, `{tr['run_key']}`) — a transient on an account whose "
                           f"other readings there carry only seven_day, so it is left out of the peak and the verdict." if tr else "")
+        weekly_note = ""
+        if fleet_weekly:
+            def moved(seg):
+                rate = (f" ({seg['points_per_session_hour']} points per session-hour)"
+                        if seg["points_per_session_hour"] is not None else "")
+                ships = f", {seg['shipped']} ship(s) ({seg['points_per_shipped']} points per ship)" if seg["shipped"] else ""
+                others = seg["other_sessions"]
+                shared = (f", read by {len(others)} session(s) outside the fleet too: "
+                          + ", ".join(f"`{o['run_key']}` ({o['project'] or 'project unknown'})" for o in others)
+                          if others else "")
+                return (f"`{seg['account'] or 'account not recorded'}` (week resetting {seg['resets_at'] or '?'}) "
+                        f"{seg['first_pct']}% → {seg['last_pct']}%, **{seg['points']:+g} point(s)** over {seg['span_h']}h, "
+                        f"{seg['session_hours']} fleet session-hours on it{rate}{ships}{shared}")
+            fw = fleet_weekly
+            if fw["withheld"]:
+                total = f" No fleet figure: {fw['withheld']}."
+            elif len(fw["keys"]) > 1:
+                total = (f" Fleet: **{fw['points']:g} points over {fw['session_hours']} session-hours"
+                         + (f", {fw['points_per_session_hour']} per session-hour" if fw["points_per_session_hour"] is not None else "")
+                         + "**" + (f", {fw['points_per_shipped']} per ship" if fw["points_per_shipped"] is not None else "") + ".")
+            else:
+                total = ""
+            weekly_note = (" Weekly movement, per account and weekly window: " + "; ".join(moved(seg) for seg in fw["keys"])
+                           + f".{total} A reading moves in whole points, so a delta is good to a point either way, and the "
+                           "meter is account-wide, so a delta other sessions shared bounds the fleet's burn from above.")
         print(f"**Window readings** — {fleet_rl['sessions_with_history']} of {len(sessions)} session(s) kept a mods/rate-limits "
               f"history ({fleet_rl['readings']} readings): peak five_hour {reading('five_hour')} in a 5h block the fleet ran "
-              f"from its start; peak seven_day {reading('seven_day')}.{inherited_note}{transient_note} These are the account's own meter, so "
-              f"they answer what the token peaks above cannot — how close the 5h window came to its limit. Sessions on one "
-              f"account share its windows, so the fleet's peak is the highest any of them saw.\n")
+              f"from its start; peak seven_day {reading('seven_day')}.{inherited_note}{transient_note}{weekly_note} These are the "
+              f"account's own meter, so they answer what the token peaks above cannot — how close the 5h window came to its "
+              f"limit, and how far the week moved under the fleet. Sessions on one account share its windows, so the fleet's "
+              f"peak is the highest any of them saw.\n")
         if not fleet_headroom and inh and not fleet_rl["peaks"].get("five_hour"):
             print("**Headroom verdict** — none: no 5h block began inside the fleet's span, so every reading carries usage from "
                   "before the launch and cannot say how many sessions the window fits.\n")
-        elif not fleet_headroom and tr and not fleet_rl["peaks"].get("five_hour"):
-            print("**Headroom verdict** — none: the account reports no five_hour window, so there is no 5h block to size. The "
-                  "weekly meter's movement over the fleet span is the account-side figure "
-                  "(skills/fleet-retro/references/windows.md).\n")
+        elif not fleet_headroom and not fleet_rl["peaks"].get("five_hour"):
+            print("**Headroom verdict** — none: the account reports no five_hour window, so there is no 5h block to size. "
+                  + ("The weekly movement on the line above is the account-side figure" if fleet_weekly else
+                     "No weekly window was read twice either, so the account side is unmeasured")
+                  + " (skills/fleet-retro/references/windows.md).\n")
         if fleet_headroom:
             hv = fleet_headroom
             more = hv["more_sessions"]
@@ -3869,8 +4021,8 @@ def main():
             return f"{round(100 * v)}%" if v is not None else "-"
         print("| fleet start | n | hours | shipped | $/issue | ktok/issue | $/Mtok out | sub-final% | "
               "cycles | find/rev | C+H/rev | plan% | ctx>=200k% | filed/ship | ex/ship | vt/ship | st/ship | fresh% | idle% | "
-              "thr% | hold% | rewr% | 5h% | ins/ship | t/kloc | np% | R | ceil% |")
-        print("|" + "---|" * 28)
+              "thr% | hold% | rewr% | 5h% | ins/ship | t/kloc | np% | R | ceil% | wk/h |")
+        print("|" + "---|" * 29)
         for r in history[-6:]:
             mark = " ←" if r.get("session_set") == headline["session_set"] and not args.all else ""
             fs = (r.get("fleet_start") or "?")[:16].replace("T", " ")
@@ -3888,7 +4040,8 @@ def main():
                   f"{pct(r.get('throttle_share'))} | {pct(r.get('hold_share'))} | {pct(r.get('rewritten_request_share'))} | "
                   f"{cell(r.get('peak_five_hour_pct'), '{}%')} | {cell(r.get('inserted_lines_per_shipped'))} | "
                   f"{cell(r.get('tests_per_kloc'), '{:.1f}')} | {pct(r.get('nopick_share'))} | "
-                  f"{cell(r.get('census_filed_per_shipped'))} | {pct(r.get('bash_ceiling_share'))} |")
+                  f"{cell(r.get('census_filed_per_shipped'))} | {pct(r.get('bash_ceiling_share'))} | "
+                  f"{cell(r.get('seven_day_points_per_session_hour'), '{:.2f}')} |")
         if len(history) > 6:
             print(f"\n({len(history) - 6} earlier row(s) in the ledger, not shown)")
         print("\nRead $/issue as its two factors: ktok/issue is work per shipped issue (churn or harder "
@@ -3924,9 +4077,14 @@ def main():
               f"live-owned worktree, which a dead session's stamp can fake); a `-` is a row recorded before the gauge. R is the "
               f"census reproduction ratio: issues the fleet's own sessions created (the Filed (census) line) per shipped issue, "
               f"where filed/ship counts review-pipeline filings alone; a `-` is a row recorded before the gauge or measured "
-              f"without a current census export. ceil%, appended last, is the share of main-loop foreground Bash calls of "
+              f"without a current census export. ceil% is the share of main-loop foreground Bash calls of "
               f"{LONG_FOREGROUND_S}s or more that ran to the tool's {BASH_TIMEOUT_CEILING_S}s timeout — a machine-contention "
-              f"signal to read beside n, which names no mechanism and counts waits written to run to the ceiling.\n")
+              f"signal to read beside n, which names no mechanism and counts waits written to run to the ceiling. wk/h, "
+              f"appended last, is the weekly burn: the points the account's own seven_day meter moved per fleet session-hour "
+              f"on it, summed per account and weekly window (the Window readings line carries each) — the rate "
+              f"fleet-cap.sh's FLEET_WEEKLY_BURN assumes for a weekly-only account, and an upper bound wherever other "
+              f"sessions shared the meter; a `-` is a fleet that read more than one account, kept no history, or was "
+              f"recorded before the gauge.\n")
     elif not args.all:
         print("- first recorded fleet — the trend accrues one row per windowed run in "
               "`tmp/fleet-metrics-history.jsonl`\n")

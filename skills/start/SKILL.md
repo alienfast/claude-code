@@ -417,7 +417,8 @@ Acceptance: [How to verify success — MUST include "pnpm check passes"]
 4. If validation fails, the delegate broke the working application: delegate the fix back to `developer` or `debugger`
    framed as "The application was working before our changes. Your changes broke it. Fix it." Never accept
    "pre-existing" — the baseline passed.
-5. Check off completed checkboxes: `linear-cli issues get PL-13 --output json` for the current description, `Write` the
+5. Check off completed checkboxes (a criterion about what a surface shows takes the evidence `skills/finish/SKILL.md`
+   Step 3 names): `linear-cli issues get PL-13 --output json` for the current description, `Write` the
    full description to `tmp/linear-description-<issue-id-lowercased>.md` changing only `- [ ]` → `- [x]` (no rewrite
    or reformat), then `~/.claude/scripts/linear-post.sh description PL-13 tmp/linear-description-pl-13.md`.
 

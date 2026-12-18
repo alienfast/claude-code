@@ -85,12 +85,14 @@ All four are in the `windows` block already emitted.
   account shows a `five_hour` window on a stray reading (2026-11-13: 4 of 695, all 1%, inside two minutes), so the analyzer
   counts a `five_hour` reading only when most of the fleet's readings in that 5h block carry the window and names the
   rest on the `Window readings` line as a transient. What binds such an account is the weekly: size
-  nothing from the 5h gauges there. Its burn is measured twice: the 2026-10-30 fleet's four sessions burned 62 weekly
-  points over 112 session-hours and 35 ships in the account's weekly-only span (0.55 per session-hour, about 1.8 per
-  ship), which is what `fleet-headroom.sh`'s weekly reserve of 3 rests on; the 2026-11-13 fleet's five sessions burned
-  84 over 142 session-hours and 80 ships on one account before cswap rotated it at 94% (0.59 per session-hour, about
-  1.05 per ship). The session-hour rate held while the per-ship cost fell, so read the weekly meter's movement over the
-  fleet span against the session-hour rate, and the token peaks for cost.
+  nothing from the 5h gauges there. Its burn is the weekly movement on the `Window readings` line (below), measured by
+  hand before the analyzer printed it: the 2026-10-30 fleet's four sessions burned 62 weekly points over 112
+  session-hours and 35 ships in the account's weekly-only span (0.55 per session-hour, about 1.8 per ship), which is
+  what `fleet-headroom.sh`'s weekly reserve of 3 and `fleet-cap.sh`'s burn rate rest on; the 2026-11-13 fleet's five
+  sessions burned 84 over 142 session-hours and 80 ships on one account before cswap rotated it at 94% (0.59 per
+  session-hour, about 1.05 per ship); December's three single-account fleets read 0.61, 0.48 and 0.65 per session-hour.
+  The session-hour rate held while the per-ship cost fell, so read the movement against the session-hour rate, and the
+  token peaks for cost.
 - **Cross-run token comparisons are valid only within one `limit_kind`.** Unrelated ceilings can coincide closely, and
   a 5h window is simply the wrong instrument for a weekly cutoff: trailing-5h totals at a `weekly` and a `5-hour`
   cutoff agreeing to a fraction of a percent is coincidence, not an identified meter.
@@ -99,7 +101,8 @@ All four are in the `windows` block already emitted.
 
 Read it before sizing anything on the token peaks. `mods/rate-limits` keeps each session's history of the account's own
 window meter (`~/.claude/local/rate-limits/<session>.jsonl`); the line names each window's highest reading (`5h%` in the
-trend) and the account it was read on, and the verdict spreads the peak `five_hour` reading over the hours the block had
+trend) and the account it was read on, then the weekly meter's movement (§ The weekly movement), and the verdict spreads
+the peak `five_hour` reading over the hours the block had
 run and every session on that account's meter in the block — this fleet's active at the instant plus any other session
 whose history read the same account in the same block, another project's fleet or an interactive one, each named by
 project — to say how many sessions a WHOLE block fits at that workload: whether more would have fit, the question the
@@ -107,13 +110,32 @@ four numbers above can only bracket. Take it as a bracket of one: the meter is a
 history is invisible to the count, the share assumes burn scales with the count, and a reading moves only when the
 window moves a whole point. It reads `none` for a fleet launched before the mod was enabled on the machine, and such a
 retro can only estimate headroom from a snapshot; it also reads `none` on an account that reports no `five_hour` window,
-where the weekly burn rate above is the account-side figure.
+where the line's weekly movement is the account-side figure.
 
 **Only a 5h block the fleet ran from its start counts.** The meter's blocks are fixed (`resetsAt` steps in whole 5h
 blocks), so a block already running at launch carries what was spent in it before, and the peak, `5h%` and the verdict
 leave it out; a higher reading from one is named on the readings line as inherited. A fleet launched into a nearly full
 block that resets minutes later would otherwise read "fits ~1 session" off the inherited reading while its own first
 block shows room. A fleet that never outlives the block it launched into gets no verdict, and the line says so.
+
+## The weekly movement
+
+The same line gives the `seven_day` meter's movement per account and weekly window: the first and last reading, the
+points between them, the fleet's own session-hours and ships on that meter inside the span, and the sessions outside the
+fleet that read it there. The key is the reading's `account` and `resetsAt`, never the fleet's first and last reading: a
+fleet that rotates accounts or crosses a weekly reset reads several meters. Of the 20 fleets recorded by 2026-12-17, 12
+did; first to last was negative in four of them, and read 11 on the 2026-11-13 fleet, whose two accounts moved 84 and
+21.
+
+- **Points per session-hour is the sizing figure**, the rate `scripts/fleet-cap.sh` assumes for a weekly-only account
+  (`FLEET_WEEKLY_BURN`). `wk/h` in the trend is the fleet's, summed across a weekly reset on one account.
+- **It is an upper bound wherever the line names outside sessions.** The meter is account-wide, so their burn is in the
+  points and not in the session-hours (2026-12-17: eight sessions outside the fleet read the account while it moved 72).
+- **There is no fleet figure across accounts.** Points on two accounts are two meters, so the line prints each key and
+  `wk/h` reads `-`. The same holds when the readings name no account, and when a reading falls more than a point inside
+  one window, which is a login that moved without a `switched_from` row.
+- **A delta is good to a point either way**, so a key that moved a few points over a short span gives a rate worth
+  nothing. Read the long keys.
 
 ## A deliberate wind-down is not a stall
 

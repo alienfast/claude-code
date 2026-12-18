@@ -68,7 +68,8 @@ linear-cli issues get PL-42 --output json
 
 For each `- [ ]` checkbox in the description:
 
-- **If completed**: replace with `- [x]`
+- **If completed**: replace with `- [x]` (a criterion about what a surface shows takes the evidence
+  `skills/finish/SKILL.md` Step 3 names)
 - **If not completed**: leave as `- [ ]`
 
 If any checkboxes changed, update the description:

@@ -109,8 +109,8 @@ export function readingOf(windows: readonly RateLimit[], session: string, nowMs:
 
 // The snapshot above keeps only the latest writer, so it cannot say how full a window got while a fleet ran. Each session also keeps
 // its own history, one file per session so concurrent sessions never race a shared one; fleet-metrics.py reads a fleet's files for
-// the peak five_hour reading. A line that records a switch names the account left as `switched_from`. Null without a home directory
-// or a session id.
+// each window's peak and the weekly meter's movement per account. A line that records a switch names the account left as
+// `switched_from`. Null without a home directory or a session id.
 export function historyPath(home: string | undefined, session: string): string | null {
   const h = trimDir(home)
   return h === '' || session === '' ? null : `${h}/.claude/local/rate-limits/${session}.jsonl`
