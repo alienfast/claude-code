@@ -391,7 +391,7 @@ the main checkout, leaving it mid-merge, or switching its HEAD — the mechanism
 are transient, and the posture for high-concurrency runs are `standards/git-worktrees.md` § `/finish merge` between
 worktrees. The common case (one commit ahead, source unmoved) lands as a single `PL-XXX: <summary>` line with no merge
 commit; when source moved, a merge commit is created and the script stops (exit 5) so the **merged** tree is gated
-before it lands — Step 7's `pnpm check` proved this branch alone, and `related` siblings ship in parallel on the strength
+before it lands — Step 6's `pnpm check` proved this branch alone, and `related` siblings ship in parallel on the strength
 of this gate.
 
 1. **Write the merge-commit message** to `<WT_DIR>/tmp/git-merge-msg-<issue-id-lowercased>.md` with the `Write` tool

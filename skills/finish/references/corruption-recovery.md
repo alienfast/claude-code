@@ -96,7 +96,8 @@ Route on the exit code. The script prints `RECOVER_DIFF_STRATEGY=<strategy>` on 
   `BLOCKED-ON-RECOVERY: <ISSUE-ID> — recovery conflict in .claude/worktrees/<id>-recovered; resolve and re-run finish-recover.sh.`
 - **3** — merge deferred to the queue (transient). Emit `DEFERRED-MERGE: <ISSUE-ID> — recovered work queued (<reason>);
   will retry automatically. Check with /merge-queue.` The drainer marks Ready For Release when it lands.
-- **4** — `pnpm check` failed in the recovered worktree. Emit
+- **4** — `pnpm check` failed in the recovered worktree, on the recovered work or on the tree `finish-merge.sh` merged
+  with a moved source (the script gates that merge itself, so `finish-merge.sh`'s exit 5 never reaches you). Emit
   `BLOCKED-ON-RECOVERY: <ISSUE-ID> — pnpm check failed in the recovered worktree; fix in .claude/worktrees/<id>-recovered and re-run finish-recover.sh.`
 - **1** — setup failure (source branch gone, nothing salvageable, or the identity stamp on the recovered worktree
   failed). Surface the script's stderr and emit `BLOCKED-ON-RECOVERY: <ISSUE-ID> — recovery setup failed: <first stderr

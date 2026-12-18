@@ -246,6 +246,19 @@ set would have caught is a local run skipped. The tell is a PR branch pushed sev
 on something the gate would have caught, where one local run would have carried the fix whole. The one push that carries
 an ungated tree is `/checkpoint`'s WIP save, which records the check's result in its Linear comment.
 
+**The gate is owed once per change, not once per push.** A tip that `/finish merge` landed (its Step 9, or a
+`/merge-queue` drain) has passed the project's check on that exact tree: when source had not moved, the issue's own
+commits fast-forward onto it after `/finish` Step 6 checked the worktree, which `finish-merge.sh` refuses to merge with
+uncommitted tracked changes; when source had moved, the `Merge <ID>` commit carries a tree the merged-tree gate checked
+before source advanced (`skills/finish/references/merge-exit-codes.md` § 5, and step 3 of its conflict path). Push such
+a tip without re-running the check when nothing was committed after it (a base merge included) and every other unpushed
+commit beneath it reached the branch through a gate of its own, another such landing or a commit a green check covered.
+A commit made under the lint-and-type-check bar alone is still owed a run: the worktree's gate proves its own issue's
+delta, and basefund's check scopes its storybook lane to the diff since the checkout's base, which in a worktree is the
+source branch, so it never ran that commit's stories. A landing that printed `CLEANUP-FAILED:` is owed one too, since an
+untracked file the Step 6 check read may be missing from the commit (2026-12-18: a full `pnpm check` was started on
+basefund's `friday` right after `Merge BF-3712` landed, minutes after the BF-3712 session gated that merged tree).
+
 **A push to a branch with an open PR carries the tree that will merge, so sync the base before the local gate, not after
 CI.** CircleCI builds the branch head, not the merge result, so a green build on a branch behind its base says nothing
 about the merged tree, and a conflict surfaces only at the merge, after the gate and a full build were spent on a tree

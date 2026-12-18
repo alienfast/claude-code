@@ -31,7 +31,13 @@
 #   3 — transient: finish-merge.sh deferred the merge to the local queue. The
 #       recovered work is committed on <branch>-recovered and queued; a drainer
 #       lands it. The corrupted original worktree has been retired.
-#   4 — `pnpm check` failed in the recovered worktree. State preserved; fix and re-run.
+#   4 — `pnpm check` failed in the recovered worktree, either before the work commit or on the
+#       tree finish-merge.sh merged with the source (its exit 5, gated here and never
+#       surfaced). State preserved; fix and re-run.
+#
+# No *.test.sh drives this script. Test it by executing it against a throwaway repo (extensions.worktreeConfig on, a
+# committed worktree under .claude/worktrees/) with `pnpm` stubbed on PATH; a stub `check` that commits to the source
+# branch forces finish-merge.sh's exit 5, and failing the stub's next `check` exercises the red merged-tree path and its resume.
 
 set -eo pipefail
 
@@ -67,6 +73,44 @@ repo_root=$(git rev-parse --show-toplevel 2>/dev/null || echo "$PWD")
 cd "$repo_root" || { echo "ERROR: cannot cd to repo root '$repo_root'." >&2; exit 1; }
 rec_wt=".claude/worktrees/${issue_lower}-recovered"
 rec_branch="${worktree_branch}-recovered"
+
+# The pnpm check gate (Working Application Contract), node projects only; a non-node project passes with a NOTE.
+# Runs against the recovered worktree's working tree. When the last merge moved pnpm-lock.yaml the install predates it,
+# so it reinstalls frozen first (skills/finish/references/merge-exit-codes.md § The merged tree's install).
+run_check() {
+  if [ ! -f "$rec_abs/pnpm-lock.yaml" ] || ! command -v pnpm >/dev/null 2>&1; then
+    echo "NOTE: no pnpm project detected in recovered worktree; skipping the pnpm check gate." >&2
+    return 0
+  fi
+  if [ ! -d "$rec_abs/node_modules" ]; then
+    echo "Installing dependencies in recovered worktree (pnpm, warm path)..." >&2
+    pnpm -C "$rec_abs" install --prefer-offline --frozen-lockfile >&2 \
+      || echo "WARN: pnpm install reported issues; continuing to the check gate." >&2
+  elif git -C "$rec_wt" rev-parse --verify --quiet ORIG_HEAD >/dev/null 2>&1 \
+       && [ -n "$(git -C "$rec_wt" diff --name-only ORIG_HEAD -- pnpm-lock.yaml 2>/dev/null)" ]; then
+    echo "The merge moved pnpm-lock.yaml; reinstalling (frozen) before the check..." >&2
+    CI=true pnpm -C "$rec_abs" install --prefer-offline --frozen-lockfile >&2 || return 1
+  fi
+  echo "Running pnpm check in recovered worktree..." >&2
+  ( cd "$rec_abs" && pnpm check ) >&2
+}
+
+# The tree the last green check covered, kept in the recovered worktree's gitignored tmp/ so a re-run knows whether
+# HEAD's tree still needs the gate.
+record_checked_tree() {
+  mkdir -p "$rec_abs/tmp"
+  git -C "$rec_wt" rev-parse 'HEAD^{tree}' > "$rec_abs/tmp/finish-recover-checked-tree"
+}
+
+gate_head_tree() {
+  local head_tree
+  head_tree=$(git -C "$rec_wt" rev-parse 'HEAD^{tree}')
+  if [ "$(cat "$rec_abs/tmp/finish-recover-checked-tree" 2>/dev/null)" = "$head_tree" ]; then
+    return 0
+  fi
+  run_check || return 1
+  record_checked_tree
+}
 
 # "Already recovered" guard: a prior run retires the corrupted original ($wt_dir) ONLY
 # after a successful (exit 0) OR queued (exit 3) merge. So if $wt_dir is gone but the
@@ -291,21 +335,10 @@ if [ "$rec_state" != "committed" ]; then
     [ "$carried" -gt 0 ] && echo "Carried $carried untracked new file(s) from the corrupted worktree into the recovery." >&2
   fi
 
-  # pnpm check gate (Working Application Contract) — only for node projects.
-  if [ -f "$rec_abs/pnpm-lock.yaml" ] && command -v pnpm >/dev/null 2>&1; then
-    if [ ! -d "$rec_abs/node_modules" ]; then
-      echo "Installing dependencies in recovered worktree (pnpm, warm path)..." >&2
-      pnpm -C "$rec_abs" install --prefer-offline --frozen-lockfile >&2 \
-        || echo "WARN: pnpm install reported issues; continuing to the check gate." >&2
-    fi
-    echo "Running pnpm check in recovered worktree..." >&2
-    if ! ( cd "$rec_abs" && pnpm check ) >&2; then
-      echo "ERROR: pnpm check FAILED in the recovered worktree. Not committing or merging." >&2
-      echo "  Fix in '$rec_wt', then re-run /finish recovery." >&2
-      exit 4
-    fi
-  else
-    echo "NOTE: no pnpm project detected in recovered worktree; skipping the pnpm check gate." >&2
+  if ! run_check; then
+    echo "ERROR: pnpm check FAILED in the recovered worktree. Not committing or merging." >&2
+    echo "  Fix in '$rec_wt', then re-run /finish recovery." >&2
+    exit 4
   fi
 
   # Stage exactly the applied/resolved/carried changes (never `git add -A`). `git apply
@@ -326,6 +359,7 @@ if [ "$rec_state" != "committed" ]; then
     exit 1
   fi
   git -C "$rec_wt" commit -F "$message_file" >&2
+  record_checked_tree
 fi
 
 # --- 4. Re-stamp identity on the recovered worktree (baseline = the new fork). ---
@@ -352,11 +386,24 @@ printf 'Merge %s\n' "$issue_upper" > "$merge_msg_file"
 echo "Merging recovered work into $source_branch ..." >&2
 # The output still goes to stderr; the copy is read for finish-merge's CLEANUP-FAILED: and NO-CODE: lines, which exit 0 can carry.
 fm_out=$(mktemp)
-set +e
-_WT_SKIP_IDENTITY_CHECK=1 "$SCRIPT_DIR/finish-merge.sh" \
-  "$rec_wt" "$source_branch" "$rec_branch" "$merge_msg_file" 2>&1 | tee "$fm_out" >&2
-merge_rc=${PIPESTATUS[0]}
-set -e
+# finish-merge exits 5 (MERGED-SOURCE) after merging a moved source into the branch, leaving the merged tree for the
+# caller to gate; its re-invocation finalizes whatever tree it finds. So every tree is gated before each hand-off,
+# including a resume whose earlier run stopped at 5 or at a red merged-tree check.
+while :; do
+  if ! gate_head_tree; then
+    echo "ERROR: pnpm check FAILED on the recovered branch's tree (merged with $source_branch). Not merging." >&2
+    echo "  Fix in '$rec_wt' and commit, then re-run /finish recovery." >&2
+    rm -f "$fm_out"
+    exit 4
+  fi
+  set +e
+  _WT_SKIP_IDENTITY_CHECK=1 "$SCRIPT_DIR/finish-merge.sh" \
+    "$rec_wt" "$source_branch" "$rec_branch" "$merge_msg_file" 2>&1 | tee "$fm_out" >&2
+  merge_rc=${PIPESTATUS[0]}
+  set -e
+  [ "$merge_rc" = "5" ] || break
+  echo "Gating the merged tree before re-invoking finish-merge.sh ..." >&2
+done
 cleanup_note=""
 grep -q '^CLEANUP-FAILED:' "$fm_out" 2>/dev/null && cleanup_note=" The recovered worktree could not be removed — see CLEANUP-FAILED above; it stays at $rec_wt until cleared."
 landed="merged."

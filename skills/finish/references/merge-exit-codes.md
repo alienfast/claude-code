@@ -133,7 +133,7 @@ untouched and clean. Conflicted files are listed on stderr as worktree-relative 
 ## 5 — `MERGED-SOURCE:` — gate the merged tree, then re-invoke
 
 `<SOURCE_BRANCH>` advanced during the worktree's life and the script merged it into the worktree branch inside
-`<WT_DIR>` without conflicts, then stopped before advancing source (lock released, main checkout untouched). Step 7's
+`<WT_DIR>` without conflicts, then stopped before advancing source (lock released, main checkout untouched). Step 6's
 `pnpm check` ran on the pre-merge tree, and a clean textual merge can still break the combination (two edits to one
 method body, a rename landing beside a new caller). This is the **merged-tree gate**: what lets `related` siblings ship
 in parallel without a `blocks` edge (`standards/issue-spec.md` § Certification includes collision edges).
@@ -141,7 +141,7 @@ in parallel without a `blocks` edge (`standards/issue-spec.md` § Certification 
 1. § The merged tree's install, then `pnpm check` from `<WT_DIR>`.
 2. **Green** → re-invoke the Step 9 line. The re-run finds the worktree branch already containing source and finalizes —
    or returns **5** or **2** again if source advanced meanwhile; repeat.
-3. **Red** → the merge, not this issue's own change, broke the tree. Fix it in the worktree and commit (Step 7's bounds
+3. **Red** → the merge, not this issue's own change, broke the tree. Fix it in the worktree and commit (Step 6's bounds
    apply — **auto mode:** at most **2** fix delegations), then re-invoke. Still red → **auto mode:** stop with
    `BLOCKED-ON-REVIEW: <ISSUE-ID> — merged tree fails pnpm check after merging <SOURCE_BRANCH>; worktree preserved.`
    Interactive: surface the failing output and let the user decide. Never finalize around a red gate and never revert
