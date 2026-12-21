@@ -3458,6 +3458,61 @@ ck "weekly fall: the key splits at the fall"        "40>44:4/3 20>26:6/2" "$(q39
 ck "weekly fall: no fleet figure"                   "None None" "$(q39 "' '.join(str(W[k]) for k in ('points','points_per_session_hour'))")"
 ck_has "weekly fall: the line says why"             "No fleet figure: a reading fell by more than a point inside one weekly window" "$MD39"
 
+# 39d. A reading taken long after the session ended is not its time on the key. REAL rows of session 52073579 from the 2026-12-18
+# basefund epic fleet, accounts renamed: its first two readings after the switch, its last before its final turn (06:20:50Z), and
+# the one it wrote at 20:05Z, 13.7 hours after it finished. Counted, the key spans 22.1h at 1.04 points per session-hour.
+mk39 wk39d001 2026-12-18T21:36:52.000Z 2026-12-19T06:20:50.000Z '[]'
+cat > "$RATE_LIMITS_DIR/wk39d001-0000.jsonl" <<'EOF'
+{"measured_at":"2026-12-18T21:58:48.837Z","account":"b@example.com","switched_from":"a@example.com","windows":[{"kind":"seven_day","percentUsed":0,"resetsAt":"2026-12-22T07:00:00.000Z"}]}
+{"measured_at":"2026-12-18T22:01:03.700Z","account":"b@example.com","windows":[{"kind":"seven_day","percentUsed":1,"resetsAt":"2026-12-22T07:00:00.000Z"}]}
+{"measured_at":"2026-12-19T06:20:41.172Z","account":"b@example.com","windows":[{"kind":"seven_day","percentUsed":23,"resetsAt":"2026-12-22T07:00:00.000Z"}]}
+{"measured_at":"2026-12-19T20:05:04.820Z","account":"b@example.com","windows":[{"kind":"seven_day","percentUsed":23,"resetsAt":"2026-12-22T07:00:00.000Z"}]}
+EOF
+run39 wk39d001
+ck "weekly late reading: left out of the key"       "3 2026-12-19T06:20:41.172Z 8.4" "$(q39 "' '.join(str(K[0][k]) for k in ('readings','last_at','span_h'))")"
+ck "weekly late reading: the session's own hours"   "23 8.4 2.75" "$(q39 "' '.join(str(K[0][k]) for k in ('points','session_hours','points_per_session_hour'))")"
+
+# ---- 40. an epic run's wait on members in flight is not an untagged stall, from the 2026-12-18 basefund epic fleet ----
+# fixtures/fleet-metrics-inflight/ holds trimmed REAL records of that fleet's four sessions — the opening /loop turn, then from
+# 05:00Z every /loop firing, loop-boundary record and outcome turn — with their real ledgers and the fleet's marker. Three
+# sessions ended their last iterations on `AUTO-CONTINUE: no pick — epic BF-3713: In flight: N member(s) — <ids>` while siblings
+# shipped BF-3728, BF-3733 and BF-3739; the first tick of each carries the note in italics (`_In flight: …_`). Read as untagged,
+# 52073579's six ticks raised the stale-worktree flag on a wait that was the design.
+FIXF="$(cd "$(dirname "$0")" && pwd)/fixtures/fleet-metrics-inflight"
+CKF="$WORK/checkoutf"
+mkdir -p "$CKF/tmp"
+git -C "$CKF" init -q 2>/dev/null
+git -C "$CKF" -c user.email=t@t -c user.name=t commit -q --allow-empty -m "init"
+MF="$(git -C "$CKF" rev-parse --show-toplevel | sed 's/[^A-Za-z0-9]/-/g')"
+mkdir -p "$WORK/projects/$MF"
+cp "$FIXF"/auto-state-*.json "$FIXF"/fleet-deadline-bf-3713.json "$CKF/tmp/"
+cp "$FIXF"/*-0000.jsonl "$WORK/projects/$MF/"
+JF="$WORK/outf.json"; MDF="$WORK/outf.md"
+qf() { python3 -c "import json,sys; d=json.load(open(sys.argv[1])); S={s['run_key']: s for s in d['sessions']}; print($1)" "$JF"; }
+runf() { # runf <scope args...>
+  CLAUDE_PROJECTS_DIR="$WORK/projects" "$SCRIPT" --checkout "$CKF" "$@" --no-record --json > "$JF" 2>"$WORK/errf.log"; RCF=$?
+  CLAUDE_PROJECTS_DIR="$WORK/projects" "$SCRIPT" --checkout "$CKF" "$@" --no-record > "$MDF" 2>&1
+}
+runf --fleet bf-3713
+ck "inflight: the analyzer completes" "0" "$RCF"
+ck "inflight: every tick of the waiter is an in-flight wait, the italic first one included" \
+  "1.1 6 0 6 1.1 [('IN-FLIGHT', 6)] [{'start': '2026-12-19T05:14:01Z', 'end': '2026-12-19T06:20:01Z'}]" \
+  "$(qf "' '.join(str(x) for x in (lambda g: (g['hours'], g['ticks'], g['untagged_ticks'], g['inflight_ticks'], g['inflight_hours'], sorted(g['kinds'].items()), g['intervals']))(S['52073579']['no_pick']))")"
+ck "inflight: held reads nothing for it" "0.0 0" "$(qf "' '.join(str(S['52073579']['held'][k]) for k in ('hours','ticks'))")"
+ck "inflight: fleet roll-up" "1.8 10 0 10 1.8" \
+  "$(qf "' '.join(str(d['no_pick'][k]) for k in ('session_hours','ticks','untagged_ticks','inflight_ticks','inflight_session_hours'))")"
+ck_has "inflight: per-session cell" "| - | 1.1h (6, 0 untagged, 6 in flight) |" "$MDF"
+ck_has "inflight: totals clause" "no-pick 1.8h (5% of fleet; 10 ticks, 0 untagged, 10 waiting 1.8h on an epic member in flight — held plus the no-pick time no hold tag names)" "$MDF"
+ck_lacks "inflight: a wait whose every member shipped raises no flag" "no-pick ticks no hold tag names**" "$MDF"
+# The shipped members are the quantity that moves the verdict: without the two sessions that shipped BF-3733 and BF-3739, the
+# same ticks name members nobody in the set shipped, which is what a dead session's claim looks like.
+runf --sessions 52073579,62628ce9
+ck "inflight: a member nobody shipped leaves the ticks untagged" "1.1 6 6 0 0.0" \
+  "$(qf "' '.join(str(S['52073579']['no_pick'][k]) for k in ('hours','ticks','untagged_ticks','inflight_ticks','inflight_hours'))")"
+ck_has "inflight: and the flag fires" '**`52073579` sat 1.1h on no-pick ticks no hold tag names** — 6 untagged of 6 no-pick tick(s), outside `held`.' "$MDF"
+ck_has "inflight: naming the members no session shipped" "Its ticks waited on epic member(s) in flight that no session in this fleet shipped: BF-3733, BF-3739 — find who holds each." "$MDF"
+ck_lacks "inflight: under an hour of it does not flag" '`62628ce9` sat' "$MDF"
+
 echo
 echo "$PASS passed / $FAIL failed / $SKIP skipped"
 [ "$FAIL" -eq 0 ]

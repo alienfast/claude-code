@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Regression suite for the push polarity of finish-commit.sh and finish-detect-mode.sh: pushing is opt-in
 # (--push), pr implies it, merge refuses it, and the retired --no-push spelling is an error rather than a
-# silent default. Fixtures are a throwaway bare origin plus a clone in $TMP; no network.
+# silent default; and for finish-commit.sh's refusal of a partial commit in a linked worktree. Fixtures are a
+# throwaway bare origin plus a clone in $TMP; no network.
 
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -95,6 +96,37 @@ ck "worktree explicit merge + --push refused" 1 "$rc"
 out=$(cd "$TMP/wt" && "$DETECT" pr --push 2>/dev/null); rc=$?
 ck "worktree pr + --push exits 0" 0 "$rc"
 ck "worktree pr emits PUSH=1" "PUSH=1" "$(key PUSH "$out")"
+
+echo "finish-commit.sh in a linked worktree"
+
+# The shape that shipped a commit holding only a rename: an earlier step staged a `git mv`, the edits were still unstaged, and a
+# `git add` fed the porcelain list refused the moved file's old path, so it staged nothing and the commit ran anyway.
+CI=(env GIT_AUTHOR_EMAIL=t@t.test GIT_AUTHOR_NAME=t GIT_COMMITTER_EMAIL=t@t.test GIT_COMMITTER_NAME=t)
+git worktree add -q "$TMP/wt2" -b wt2-branch main 2>/dev/null
+cd "$TMP/wt2" || exit 1
+echo site > site.txt; git add site.txt; "${G[@]}" commit -q -m "PL-1: a tracked file to edit"
+git mv a.txt moved.txt
+echo edit >> site.txt
+git status --porcelain -z --untracked-files=all --no-renames | tr '\0' '\n' | cut -c4- | grep -v '^$' > "$TMP/stage-list.txt"
+git --literal-pathspecs add --pathspec-from-file="$TMP/stage-list.txt" 2>/dev/null
+ck "the porcelain list's moved-away path makes git add fail" 128 "$?"
+before=$(git rev-parse HEAD)
+out=$("${CI[@]}" "$COMMIT" PL-1 "$msg" 2>&1); rc=$?
+ck "worktree: a staged rename beside unstaged edits is refused" 2 "$rc"
+ck "worktree: the refusal commits nothing" "$before" "$(git rev-parse HEAD)"
+ck_has "worktree: the refusal names the unstaged file" "site.txt" "$out"
+git add site.txt
+out=$("${CI[@]}" "$COMMIT" PL-1 "$msg" 2>&1); rc=$?
+ck "worktree: the fully staged change commits" 0 "$rc"
+ck "worktree: one commit holds the rename and the edit" "a.txt moved.txt site.txt" \
+  "$(git show --no-renames --name-only --format= HEAD | sort | tr '\n' ' ' | sed 's/ $//')"
+
+# The shared checkout holds other sessions' edits, so a staged subset beside unstaged changes still commits there.
+cd "$REPO" || exit 1
+echo c > c.txt; git add c.txt; echo more >> b.txt
+out=$("${CI[@]}" "$COMMIT" PL-1 "$msg" 2>&1); rc=$?
+ck "shared checkout: a staged subset still commits" 0 "$rc"
+ck "shared checkout: the unstaged edit stays in the tree" " M b.txt" "$(git status --porcelain)"
 
 echo "$PASS passed / $FAIL failed"
 [ "$FAIL" -eq 0 ]

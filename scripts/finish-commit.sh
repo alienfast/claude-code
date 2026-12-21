@@ -9,6 +9,12 @@
 # caller's. It commits whatever is currently staged.
 #
 # Path selection by git state:
+#   - Staged changes exist, in a linked worktree, with tracked changes left
+#     unstaged → error, nothing committed. A `/start wt` worktree holds one
+#     issue's work, so what is unstaged there is the rest of this commit: after
+#     a `git add` that failed and staged nothing, BF-3733 landed as a
+#     rename-only commit and a second one. The shared checkout carries other
+#     sessions' edits and is not judged.
 #   - Staged changes exist → commit -F <message-file>, then push under --push.
 #   - Nothing staged but unstaged tracked changes exist → error (caller
 #     forgot to stage).
@@ -23,12 +29,12 @@
 # Exit codes:
 #   0 success
 #   1 validation error (bad ID, missing message file, ID not in message, unknown flag)
-#   2 git/push failure or unstaged-only state
+#   2 git/push failure, unstaged-only state, or a partial commit refused in a linked worktree
 
 set -eo pipefail
 
 if [ "$#" -ge 1 ] && { [ "$1" = "-h" ] || [ "$1" = "--help" ]; }; then
-  sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'
   exit 0
 fi
 
@@ -108,7 +114,21 @@ do_push() {
   fi
 }
 
+in_linked_worktree=0
+git_dir=$(git rev-parse --path-format=absolute --git-dir 2>/dev/null || true)
+common_dir=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
+if [ -n "$git_dir" ] && [ -n "$common_dir" ] && [ "$git_dir" != "$common_dir" ]; then in_linked_worktree=1; fi
+
 if [ "$has_staged" -eq 1 ]; then
+  if [ "$in_linked_worktree" -eq 1 ] && [ "$has_unstaged" -eq 1 ]; then
+    unstaged=$(git diff --name-status)
+    echo "ERROR: refusing a partial commit — this worktree has tracked changes that are not staged:" >&2
+    head -20 <<<"$unstaged" | sed 's/^/         /' >&2
+    echo "       Nothing was committed. Stage them (\`git add <files>\`; one that exits non-zero can have staged nothing) and re-run." >&2
+    echo "       A change that is not this issue's: in a /start wt worktree restore it from HEAD by copy" >&2
+    echo "       (\`git show HEAD:<path> >| <path>\`) and re-run the check; in any other worktree ask whose it is first." >&2
+    exit 2
+  fi
   if ! git commit -F "$message_file"; then
     echo "ERROR: git commit failed" >&2
     exit 2

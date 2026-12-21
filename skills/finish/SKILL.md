@@ -225,6 +225,18 @@ direction reverses: this issue `blocks` the `human` tail. Never `blocks` toward 
 ships unattended, so that edge strands it for nothing. Unlike the Nice to Have rule below, which declines an
 opportunity, this is a prerequisite the release scope has to carry.
 
+**A defect recorded only in Notes is unfiled work.** A wrong outcome in shipped behavior, found along the way and kept
+because fixing it is outside this issue, takes the reachability test `/quality-review` applies to a pre-existing defect
+its reviewer reports (`skills/quality-review/references/deferred-triage.md` § 6, the membership definition): one
+sentence naming the actor, the surface and the input that produce it in production, with no coincidence of independent
+conditions. One that passes resolves to an issue ID named in its Notes line, or is filed now through
+`standards/linear-filing.md`: this issue as the parent, class label `bug`, the priority its severity sets, what the
+session observed as the Evidence, and the recipe's routing (`specified` when the body meets the bar, `needs decision`
+when the right behavior is a pick). One that fails stays a Notes line with its re-open trigger, and an observation with
+no wrong outcome (a quirk, a style difference) stays a plain Notes line. "Kept, not filed" is a disposition only on that
+test's failure; Notes is a record, not a tracker, as above. (2026-12-18: BF-3721's Notes recorded Add Member showing raw
+role keys as "kept, not filed"; the fleet retro filed it a day later as BF-3748.)
+
 **An unimplemented `### Nice to Have`: one line in Notes, and stop.** It never files, never blocks, never carries
 forward — not when a dependency gates it (a gated opportunity is simply not opportune), and not when the plan promised a
 follow-up for it (the promise was wrong; the Notes line recording the decline is the correction). The only path from a
@@ -275,7 +287,12 @@ so an issue nothing names in a subject stays Ready For Release for good. Three s
 1. Stage files by name — never `git add -A` / `git add .`. **Derive the list from a fresh `git status --short` now**,
    never from a list captured earlier: review-fix cycles touch files beyond the original set, and a stale list ships a
    commit whose halves don't match (the working tree passes `pnpm check`, the committed tree fails CI). Confirm no
-   unstaged tracked modification belonging to this issue remains.
+   unstaged tracked modification belonging to this issue remains. In a linked worktree (every `/start wt` session) that
+   holds for every tracked change, this issue's or not: the worktree is one issue's, so `finish-commit.sh` refuses to
+   commit there while any is unstaged. A change that is not part of this commit goes back to HEAD by copy
+   (`git show HEAD:<path> >| <path>`, never `git restore`), and Step 6 runs again, since the check passed on the tree
+   that still held it. A `git add --pathspec-from-file` that exits non-zero staged nothing (one path git cannot match,
+   such as the old path of an already-staged `git mv`, is enough), so read its exit before sub-step 3.
 2. Write the message to `tmp/finish-commit-<issue-id-lowercased>.md`. The issue ID **must** appear (the script enforces
    it for Linear auto-linking), and **only `<ISSUE-ID>` may follow a close keyword** — Linear scans commit messages too,
    so "fixes PL-14" in the body moves PL-14 on merge while "follow-up to PL-14" is safe
@@ -302,9 +319,11 @@ never per merge: every push is a CI build). The grant: `standards/git.md` § Com
 
 The script handles pre-staged changes (commit, then push only under `--push`), already-committed-but-ahead (push under
 `--push`, otherwise a reminder naming the push) and already-synced (no-op). Unstaged-only → exit 2: go back and
-`git add`. In the standard flow with `PUSH=0`, the `RELEASED:` line says the commit is local and names the push
-(`git push` from `<WORKTREE_BRANCH>`), so nobody reads the tag as "on origin" — `Ready For Release` describes the
-commit, as it does for an unpushed merge.
+`git add`. In a linked worktree, staged changes beside any unstaged tracked change → exit 2 with nothing committed and
+the unstaged paths listed (the first 20): finish sub-step 1 and re-run. Untracked files are never judged, so a new file
+left out still ships a partial commit. In the standard flow with `PUSH=0`, the `RELEASED:` line says the commit is
+local and names the push (`git push` from `<WORKTREE_BRANCH>`), so nobody reads the tag as "on origin" — `Ready For
+Release` describes the commit, as it does for an unpushed merge.
 
 ### Step 8: Verdict Gate and Ready For Release
 

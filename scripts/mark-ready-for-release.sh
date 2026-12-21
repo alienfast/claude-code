@@ -3,6 +3,7 @@
 # (or, with --done, to "Done") and unassign it, then close any epic that completes.
 #
 # Usage: mark-ready-for-release.sh [--done] <ISSUE-ID>
+#        mark-ready-for-release.sh --epic <EPIC-ID>
 #
 # The single source of truth for the ship's Linear transition, shared by /finish
 # Step 8 (standard flow, after the local commit), /finish Step 9 (after a merge
@@ -56,6 +57,16 @@
 # share, which is why the walk lives here and not in either caller; /auto-prep's CLOSE-SET
 # sweep (fleet-blockers.sh) catches epics that were already complete before this walk existed.
 #
+# An epic's own unticked boxes hold it open. A description can carry requirements no child
+# carries (a closing comment, a measurement on the merged tree), and children alone moved
+# BF-3713 to Ready for Release with every box of its own unticked (2026-12-19). So once every
+# child is terminal the walk reads the epic's description, and an unticked task box outside a
+# "Nice to Have" section leaves the epic where it is, with a NOTE naming each box. No unattended
+# run ticks an epic's boxes, so a held epic waits for whoever checks them, and `--epic <EPIC-ID>`
+# is how that person closes it: the walk's own judgment made on the named epic (the label, every
+# child terminal, no unticked box), the target state its children give it, no commit-subject
+# guard, and the walk then continues above it.
+#
 # Output: `<ISSUE-ID> -> <state>` on stdout once the transition verifies — the state the caller's
 # closing line names — then any NOTE lines.
 #
@@ -66,7 +77,8 @@
 #       not verify (read-back mismatch and the raw-mutation fallback also missed). The caller
 #       surfaces/notifies; the merge itself has already landed regardless.
 #   2 — refused, nothing moved: a Ready For Release transition run outside a git checkout, or
-#       for an issue no commit subject on any local ref names.
+#       for an issue no commit subject on any local ref names; or `--epic` on an issue that is
+#       not a delegated epic, has an open child, or has an unticked box.
 #
 # Tested by mark-ready-for-release.test.sh (linear-cli shimmed on PATH).
 
@@ -76,7 +88,7 @@ set -eo pipefail
 export PATH="$HOME/.cargo/bin:$PATH"
 
 usage() {
-  echo "usage: mark-ready-for-release.sh [--done] <ISSUE-ID>" >&2
+  echo "usage: mark-ready-for-release.sh [--done] <ISSUE-ID> | --epic <EPIC-ID>" >&2
   exit 1
 }
 
@@ -84,7 +96,8 @@ kind=release
 issue=""
 for arg in "$@"; do
   case "$arg" in
-    --done) kind=done ;;
+    --done) [ "$kind" != epic ] || usage; kind=done ;;
+    --epic) [ "$kind" != done ] || usage; kind=epic ;;
     -*) usage ;;
     *) [ -z "$issue" ] || usage; issue="$arg" ;;
   esac
@@ -147,6 +160,128 @@ transition() {
   return 0
 }
 
+# ---------- epic auto-close ----------
+
+# One query per hop: the epic, its label set, its description and every child's state. `children(first:250)`
+# because the connection defaults to 50 and a silently truncated child list would read an open
+# child as absent — closing an epic with live work in it.
+EPIC_NODE='identifier description state{name type} labels{nodes{name}} children(first:250){nodes{identifier state{name type}}}'
+PARENT_Q='query($id:String!){issue(id:$id){parent{'"$EPIC_NODE"'}}}'
+SELF_Q='query($id:String!){issue(id:$id){'"$EPIC_NODE"'}}'
+# The four terminal states the ruling names, matched by type and by name (BF registers
+# "Ready for Release" as type completed and "Duplicate" as type duplicate; a team may name
+# them differently). "In Review" is deliberately absent — see the header. A child still
+# waiting for its release (name matching RELEASE_STATE_PATTERN) is terminal for closing the
+# epic but keeps the epic's target at Ready for Release rather than Done.
+# open_boxes prints the unticked task boxes that hold an epic open, one per line; a box under a
+# "Nice to Have" heading is optional by its section's own name and holds nothing.
+EPIC_DEFS='def closed: ((.type // "") | IN("completed","canceled","duplicate")) or ((.name // "") | ascii_downcase | IN("done","canceled","cancelled","duplicate","ready for release"));
+  def pending_release: (.name // "") | ascii_downcase | test("'"$RELEASE_STATE_PATTERN"'");
+  def epic_verdict:
+    if (any((.labels.nodes // [])[]; (.name | ascii_downcase) == "epic") | not) then "not-epic"
+    elif (.state | closed) then "parent-terminal"
+    elif ((.children.nodes // []) | length) == 0 then "no-children"
+    elif (all((.children.nodes // [])[]; .state | closed) | not)
+      then "open: " + ([ (.children.nodes // [])[] | select(.state | closed | not) | "\(.identifier) [\(.state.name)]" ] | join(", "))
+    elif any((.children.nodes // [])[]; .state | pending_release) then "close:release"
+    else "close:done" end;
+  def open_boxes:
+    reduce ((.description // "") | split("\n")[]) as $l ({optional: false, open: []};
+      if ($l | test("^ {0,3}#{1,6} ")) then .optional = ($l | test("nice to have"; "i"))
+      elif (.optional | not) and ($l | test("^\\s*[-*+] \\[ \\] ")) then .open += [$l | sub("^\\s*[-*+] \\[ \\] +"; "")]
+      else . end)
+    | .open[] | if length > 160 then .[0:159] + "…" else . end;'
+
+# judge <json> <jq-path> — reads the epic node at the path into `epic` (its identifier, empty when the node is
+# absent), `verdict` (epic_verdict) and `unticked` (open_boxes).
+judge() {
+  epic=$(printf '%s' "$1" | jq -r "$2.identifier // empty" 2>/dev/null || true)
+  verdict=$(printf '%s' "$1" | jq -r "$EPIC_DEFS $2 | epic_verdict" 2>/dev/null || echo "unreadable")
+  unticked=$(printf '%s' "$1" | jq -r "$EPIC_DEFS $2 | open_boxes" 2>/dev/null || true)
+}
+
+# held_by_boxes <LEVEL> <EPIC-ID> — which boxes hold the epic, and how it is closed once they are settled.
+held_by_boxes() {
+  echo "$1: epic $2 stays open — every child is terminal, but $(grep -c '' <<<"$unticked") box(es) in its own description are unticked:"
+  sed 's/^/  [ ] /' <<<"$unticked"
+  echo "  Tick each one checked against the merged tree, or record on the epic why it does not hold, then close it: mark-ready-for-release.sh --epic $2"
+}
+
+# walk_up <ISSUE-ID> — close each epic above the issue that the issue's own transition completes.
+walk_up() {
+  local child="$1" hops=0 pj parent parent_kind parent_team parent_state
+  while [ "$hops" -lt 10 ]; do
+    hops=$((hops + 1))
+    pj=$(linear-cli api query -q -o json -v id="$child" "$PARENT_Q" 2>/dev/null) || pj=""
+    judge "$pj" .data.issue.parent
+    parent="$epic"
+    [ -n "$parent" ] || break
+    case "$verdict" in
+      close:release) parent_kind=release ;;
+      close:done) parent_kind=done ;;
+      open:*) echo "NOTE: epic $parent stays open — ${verdict#open: } still open" >&2; break ;;
+      *) break ;;
+    esac
+    if [ -n "$unticked" ]; then
+      held_by_boxes NOTE "$parent" >&2
+      break
+    fi
+    parent_team="${parent%%-*}"
+    parent_state=$(resolve_target_state "$parent_team" "$parent_kind")
+    if [ -z "$parent_state" ]; then
+      echo "WARN: epic $parent is complete (every child terminal) but team '$parent_team' has no readable Done state — close it manually." >&2
+      break
+    fi
+    if ! transition "$parent" "$parent_state"; then
+      echo "WARN: epic $parent is complete (every child terminal) but could not be moved to '$parent_state' — close it manually." >&2
+      break
+    fi
+    linear-cli issues assign "$parent" >/dev/null 2>&1 || true
+    if [ "$parent_kind" = done ]; then
+      echo "NOTE: epic $parent moved to '$parent_state' — every child is settled (last: $child)"
+    else
+      echo "NOTE: epic $parent moved to '$parent_state' — its last child ($child) released"
+    fi
+    child="$parent"
+  done
+}
+
+# --epic: the named issue is the epic. Nothing here is best-effort: the epic's own transition is the outcome.
+if [ "$kind" = epic ]; then
+  ej=$(linear-cli api query -q -o json -v id="$issue" "$SELF_Q" 2>/dev/null) || ej=""
+  judge "$ej" .data.issue
+  if [ -z "$epic" ]; then
+    echo "ERROR: could not read $issue from Linear (auth? id?). Nothing moved." >&2
+    exit 1
+  fi
+  case "$verdict" in
+    close:release) kind=release ;;
+    close:done) kind=done ;;
+    parent-terminal)
+      echo "$issue is already closed ($(printf '%s' "$ej" | jq -r '.data.issue.state.name // "state unreadable"' 2>/dev/null || true)) — nothing to do."
+      exit 0 ;;
+    open:*) echo "REFUSED: epic $issue — ${verdict#open: } still open." >&2; exit 2 ;;
+    not-epic|no-children)
+      echo "REFUSED: $issue is not a delegated epic (the \`epic\` label and at least one child); --epic closes nothing else." >&2
+      exit 2 ;;
+    *) echo "ERROR: could not judge $issue from Linear's answer. Nothing moved." >&2; exit 1 ;;
+  esac
+  if [ -n "$unticked" ]; then
+    held_by_boxes REFUSED "$issue" >&2
+    exit 2
+  fi
+  matched=$(resolve_target_state "${issue%%-*}" "$kind")
+  if [ -z "$matched" ]; then
+    echo "ERROR: could not read a Done state for team '${issue%%-*}' (epic $issue) — states unreadable (auth? team key?) or the team has none. Set it manually." >&2
+    exit 1
+  fi
+  transition "$issue" "$matched" || exit 1
+  echo "$issue -> $matched"
+  linear-cli issues assign "$issue" >/dev/null 2>&1 || true
+  walk_up "$issue"
+  exit 0
+fi
+
 # Resolve the exact target-state name from the team's workflow states.
 team="${issue%%-*}"
 matched=$(resolve_target_state "$team" "$kind")
@@ -190,59 +325,6 @@ if ! "$script_dir/linear-remove-label.sh" "$issue" stalled >/dev/null 2>&1; then
   echo "WARN: $issue moved to '$matched' but the stalled-label check/removal failed. Remove the label manually if present." >&2
 fi
 
-# ---------- epic auto-close: walk up the parent chain ----------
-
-# One query per hop: the parent, its label set, and every child's state. `children(first:250)`
-# because the connection defaults to 50 and a silently truncated child list would read an open
-# child as absent — closing an epic with live work in it.
-PARENT_Q='query($id:String!){issue(id:$id){parent{identifier state{name type} labels{nodes{name}} children(first:250){nodes{identifier state{name type}}}}}}'
-# The four terminal states the ruling names, matched by type and by name (BF registers
-# "Ready for Release" as type completed and "Duplicate" as type duplicate; a team may name
-# them differently). "In Review" is deliberately absent — see the header. A child still
-# waiting for its release (name matching RELEASE_STATE_PATTERN) is terminal for closing the
-# epic but keeps the epic's target at Ready for Release rather than Done.
-CLOSE_TERMINAL='def closed: ((.type // "") | IN("completed","canceled","duplicate")) or ((.name // "") | ascii_downcase | IN("done","canceled","cancelled","duplicate","ready for release"));
-  def pending_release: (.name // "") | ascii_downcase | test("'"$RELEASE_STATE_PATTERN"'");'
-
-child="$issue"
-hops=0
-while [ "$hops" -lt 10 ]; do
-  hops=$((hops + 1))
-  pj=$(linear-cli api query -q -o json -v id="$child" "$PARENT_Q" 2>/dev/null) || pj=""
-  parent=$(printf '%s' "$pj" | jq -r '.data.issue.parent.identifier // empty' 2>/dev/null || true)
-  [ -n "$parent" ] || break
-  verdict=$(printf '%s' "$pj" | jq -r "$CLOSE_TERMINAL"'
-    .data.issue.parent
-    | if (any((.labels.nodes // [])[]; (.name | ascii_downcase) == "epic") | not) then "not-epic"
-      elif (.state | closed) then "parent-terminal"
-      elif ((.children.nodes // []) | length) == 0 then "no-children"
-      elif (all((.children.nodes // [])[]; .state | closed) | not)
-        then "open: " + ([ (.children.nodes // [])[] | select(.state | closed | not) | "\(.identifier) [\(.state.name)]" ] | join(", "))
-      elif any((.children.nodes // [])[]; .state | pending_release) then "close:release"
-      else "close:done" end' 2>/dev/null || echo "unreadable")
-  case "$verdict" in
-    close:release) parent_kind=release ;;
-    close:done) parent_kind=done ;;
-    open:*) echo "NOTE: epic $parent stays open — ${verdict#open: } still open" >&2; break ;;
-    *) break ;;
-  esac
-  parent_team="${parent%%-*}"
-  parent_state=$(resolve_target_state "$parent_team" "$parent_kind")
-  if [ -z "$parent_state" ]; then
-    echo "WARN: epic $parent is complete (every child terminal) but team '$parent_team' has no readable Done state — close it manually." >&2
-    break
-  fi
-  if ! transition "$parent" "$parent_state"; then
-    echo "WARN: epic $parent is complete (every child terminal) but could not be moved to '$parent_state' — close it manually." >&2
-    break
-  fi
-  linear-cli issues assign "$parent" >/dev/null 2>&1 || true
-  if [ "$parent_kind" = done ]; then
-    echo "NOTE: epic $parent moved to '$parent_state' — every child is settled (last: $child)"
-  else
-    echo "NOTE: epic $parent moved to '$parent_state' — its last child ($child) released"
-  fi
-  child="$parent"
-done
+walk_up "$issue"
 
 exit 0

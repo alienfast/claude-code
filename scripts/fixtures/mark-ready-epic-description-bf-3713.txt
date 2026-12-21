@@ -1,0 +1,17 @@
+## Requirements
+
+### Must Have
+
+- [ ] The clone gate fires on identical runs of 9 lines or more, in tests and product code alike (sub-issue)
+- [ ] `pnpm check` fails when two implementation files run the same two mutations, unless the pair is recorded with a reason (sub-issue)
+- [ ] Every duplicate family named in a sub-issue is consolidated or its sub-issue is closed with the reason it was not
+
+### Nice to Have
+
+- [ ] The clone gate's baseline pair count at the end of the epic is reported against its count after the floor change
+
+## Success Criteria
+
+- [ ] Every sub-issue is in a terminal state
+- [ ] `pnpm check` is green on the merged tree with the baseline regenerated on that tree
+- [ ] A closing comment states the baseline's pair count after the floor change and at the end

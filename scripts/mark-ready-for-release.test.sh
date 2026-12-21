@@ -10,7 +10,9 @@
 # a release transition refused when only a commit body or a longer id names the issue, or outside
 # a git checkout, with --done ungated and a subject longer than a pipe buffer not costing the match; and a team
 # with no Ready for Release state — its issue and its epic go straight to Done, ungated, while a team whose
-# states cannot be read moves nothing.
+# states cannot be read moves nothing; and an epic's own boxes — an unticked required box holds the epic open and is
+# named, a Nice to Have box and a ticked box hold nothing, and --epic closes the named epic at its children's state
+# or refuses with the reason.
 #
 # linear-cli is a PATH shim over a tiny file-backed store (state-<ID>, parent-<ID>, labels-<ID>,
 # children-<ID>) that records every `issues update` in order; HOME is an empty dir so the script's
@@ -80,6 +82,27 @@ set_issue SM-2  "In Progress" SM-1
 set_issue SM-3  Done          SM-1
 set_issue SM-4  "In Progress" -
 set_issue NS-1  "In Progress" -
+# Epics with boxes of their own. fixtures/mark-ready-epic-description-bf-3713.txt is the Requirements and Success
+# Criteria sections of BF-3713's description as Linear returned it on 2026-12-19, every box unticked: three Must Have,
+# one Nice to Have, three Success Criteria. Linear reads a ticked box back as `- [X]`.
+#   EP-80 (epic, that description)            ── EP-81 Ready for Release, EP-82 In Progress
+#   EP-90 (epic, only Nice to Have unticked)  ── EP-91 In Progress
+#   EP-100 (epic, no description)             ── EP-101 Done, EP-102 Canceled
+#   EP-110 (epic)                             ── EP-111 In Progress
+EPIC_DESC="$(cd "$(dirname "$0")" && pwd)/fixtures/mark-ready-epic-description-bf-3713.txt"
+tick_required() { awk '/^#/{opt=($0 ~ /Nice to Have/)} !opt{sub(/^- \[ \]/,"- [X]")} {print}' "$EPIC_DESC"; }
+set_issue EP-80  Backlog             -      epic "EP-81 EP-82"
+set_issue EP-81  "Ready for Release" EP-80
+set_issue EP-82  "In Progress"       EP-80
+cp "$EPIC_DESC" "$DB/desc-EP-80"
+set_issue EP-90  Backlog             -      epic "EP-91"
+set_issue EP-91  "In Progress"       EP-90
+tick_required > "$DB/desc-EP-90"
+set_issue EP-100 Planned             -      epic "EP-101 EP-102"
+set_issue EP-101 Done                EP-100
+set_issue EP-102 Canceled            EP-100
+set_issue EP-110 Planned             -      epic "EP-111"
+set_issue EP-111 "In Progress"       EP-110
 
 cat > "$WORK/bin/linear-cli" <<EOF
 #!/bin/bash
@@ -105,16 +128,27 @@ case "\${1:-} \${2:-}" in
   "api mutate") exit 1 ;;
   "api query")
     id=""; for a in "\$@"; do case "\$a" in id=*) id="\${a#id=}" ;; esac; done
-    p=\$(cat "\$DB/parent-\$id" 2>/dev/null || true)
-    if [ -z "\$p" ]; then echo '{"data":{"issue":{"parent":null}}}'; exit 0; fi
-    pst=\$(cat "\$DB/state-\$p"); pl=\$(cat "\$DB/labels-\$p" 2>/dev/null || true)
-    labels='[]'; [ -n "\$pl" ] && labels="[{\"name\":\"\$pl\"}]"
-    kids='['; sep=''
-    for c in \$(cat "\$DB/children-\$p" 2>/dev/null || true); do
-      cst=\$(cat "\$DB/state-\$c"); kids="\$kids\$sep{\"identifier\":\"\$c\",\"state\":{\"name\":\"\$cst\",\"type\":\"\$(stype "\$cst")\"}}"; sep=','
-    done
-    kids="\$kids]"
-    printf '{"data":{"issue":{"parent":{"identifier":"%s","state":{"name":"%s","type":"%s"},"labels":{"nodes":%s},"children":{"nodes":%s}}}}}\n' "\$p" "\$pst" "\$(stype "\$pst")" "\$labels" "\$kids" ;;
+    node() { # node <ID> — the epic node both queries select: state, labels, description, children
+      local n="\$1" st pl labels kids sep c cst desc
+      st=\$(cat "\$DB/state-\$n"); pl=\$(cat "\$DB/labels-\$n" 2>/dev/null || true)
+      labels='[]'; [ -n "\$pl" ] && labels="[{\"name\":\"\$pl\"}]"
+      kids='['; sep=''
+      for c in \$(cat "\$DB/children-\$n" 2>/dev/null || true); do
+        cst=\$(cat "\$DB/state-\$c"); kids="\$kids\$sep{\"identifier\":\"\$c\",\"state\":{\"name\":\"\$cst\",\"type\":\"\$(stype "\$cst")\"}}"; sep=','
+      done
+      kids="\$kids]"
+      desc=null; [ -f "\$DB/desc-\$n" ] && desc=\$(jq -Rs . < "\$DB/desc-\$n")
+      printf '{"identifier":"%s","description":%s,"state":{"name":"%s","type":"%s"},"labels":{"nodes":%s},"children":{"nodes":%s}}' "\$n" "\$desc" "\$st" "\$(stype "\$st")" "\$labels" "\$kids"
+    }
+    case "\$*" in
+      *'parent{'*)
+        p=\$(cat "\$DB/parent-\$id" 2>/dev/null || true)
+        if [ -z "\$p" ]; then echo '{"data":{"issue":{"parent":null}}}'; exit 0; fi
+        printf '{"data":{"issue":{"parent":%s}}}\n' "\$(node "\$p")" ;;
+      *)
+        if [ ! -f "\$DB/state-\$id" ]; then echo '{"data":{"issue":null}}'; exit 0; fi
+        printf '{"data":{"issue":%s}}\n' "\$(node "\$id")" ;;
+    esac ;;
   *) exit 1 ;;
 esac
 EOF
@@ -132,7 +166,7 @@ G() { HOME="$WORK/home" git -C "$WORK/repo" -c user.name=t -c user.email=t@examp
 mkdir -p "$WORK/norepo"
 git init -q "$WORK/repo"
 head -c 200000 /dev/zero | tr '\0' x | G commit -q --allow-empty -F -
-for id in EP-2 EP-3 EP-6 EP-7 EP-13 EP-20 EP-600 NS-1; do G commit -q --allow-empty -m "$id: x"; done
+for id in EP-2 EP-3 EP-6 EP-7 EP-13 EP-20 EP-600 NS-1 EP-82 EP-91; do G commit -q --allow-empty -m "$id: x"; done
 G commit -q --allow-empty -m "Merge ep-70"
 G commit -q --allow-empty -m "EP-51: x" -m "also fixes EP-50"
 
@@ -259,6 +293,62 @@ ck "unreadable states exit 1"           "1" "$rc"
 ck "nothing moved on unreadable states" "In Progress" "$(state NS-1)"
 ck "no update issued on unreadable states" "" "$(cat "$WORK/updates.log")"
 ck_has "the cause is named"             "could not read a Done state for team 'NS'" "$WORK/o18.err"
+
+# ---- 19. the last child releases under an epic whose own boxes are unticked: the epic stays open, each box named ----
+rc=$(run "$WORK/o19" EP-82)
+ck "last child under a boxed epic exits 0" "0" "$rc"
+ck "the child still moved"              "Ready for Release" "$(state EP-82)"
+ck "the epic stays where it was"        "Backlog" "$(state EP-80)"
+ck "only the child was updated"         "EP-82 -> Ready for Release" "$(cat "$WORK/updates.log" | tr '\n' ';' | sed 's/;$//')"
+ck_has "the hold is announced with its count" "NOTE: epic EP-80 stays open — every child is terminal, but 6 box(es) in its own description are unticked:" "$WORK/o19.err"
+ck_has "a Must Have box is named"       "  [ ] Every duplicate family named in a sub-issue is consolidated or its sub-issue is closed with the reason it was not" "$WORK/o19.err"
+ck_has "a Success Criteria box is named" "  [ ] A closing comment states the baseline's pair count after the floor change and at the end" "$WORK/o19.err"
+ck_lacks "a Nice to Have box holds nothing" "reported against its count after the floor change" "$WORK/o19.err"
+ck_has "the closing command is named"   "mark-ready-for-release.sh --epic EP-80" "$WORK/o19.err"
+
+# ---- 20. --epic on that epic: refused while a box is unticked ----
+rc=$(run "$WORK/o20" --epic EP-80)
+ck "--epic with unticked boxes exits 2" "2" "$rc"
+ck "refused epic left as it was"        "Backlog" "$(state EP-80)"
+ck "no update issued on the refusal"    "" "$(cat "$WORK/updates.log")"
+ck_has "the refusal names the boxes"    "REFUSED: epic EP-80 stays open — every child is terminal, but 6 box(es)" "$WORK/o20.err"
+
+# ---- 21. the required boxes ticked, Nice to Have still open: --epic closes it at its children's state, with no commit and no checkout ----
+tick_required > "$DB/desc-EP-80"
+rc=$(run_in "$WORK/norepo" "$WORK/o21" --epic EP-80)
+ck "--epic with the required boxes ticked exits 0" "0" "$rc"
+ck "epic follows its released children" "Ready for Release" "$(state EP-80)"
+ck_has "the landed state is printed"    "EP-80 -> Ready for Release" "$WORK/o21"
+
+# ---- 22. --epic on an epic already closed: nothing to do ----
+rc=$(run "$WORK/o22" --epic EP-80)
+ck "--epic on a closed epic exits 0"    "0" "$rc"
+ck "no update issued on a closed epic"  "" "$(cat "$WORK/updates.log")"
+ck_has "the closed state is named"      "EP-80 is already closed (Ready for Release)" "$WORK/o22"
+
+# ---- 23. ticked boxes hold nothing: the walk closes the epic as before ----
+rc=$(run "$WORK/o23" EP-91)
+ck "last child under a ticked epic exits 0" "0" "$rc"
+ck "ticked epic closed by the walk"     "Ready for Release" "$(state EP-90)"
+
+# ---- 24. --epic picks Done when every child is settled ----
+rc=$(run "$WORK/o24" --epic EP-100)
+ck "--epic on a settled epic exits 0"   "0" "$rc"
+ck "settled epic goes to Done"          "Done" "$(state EP-100)"
+
+# ---- 25. --epic refuses an open child, a plain parent and --done beside it; an unreadable id moves nothing ----
+rc=$(run "$WORK/o25a" --epic EP-110)
+ck "--epic with an open child exits 2"  "2" "$rc"
+ck_has "the open child is named"        "REFUSED: epic EP-110 — EP-111 [In Progress] still open." "$WORK/o25a.err"
+ck "epic with an open child left as it was" "Planned" "$(state EP-110)"
+rc=$(run "$WORK/o25b" --epic EP-5)
+ck "--epic on a plain parent exits 2"   "2" "$rc"
+ck_has "the plain parent is called what it is" "REFUSED: EP-5 is not a delegated epic" "$WORK/o25b.err"
+ck "plain parent left as it was"        "Planned" "$(state EP-5)"
+rc=$(run "$WORK/o25c" --epic ZZ-1)
+ck "--epic on an unreadable id exits 1" "1" "$rc"
+rc=$(run "$WORK/o25d" --epic --done EP-100)
+ck "--epic with --done is a usage error" "1" "$rc"
 
 echo "$PASS passed / $FAIL failed"
 [ "$FAIL" -eq 0 ]

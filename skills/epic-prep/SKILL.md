@@ -88,8 +88,8 @@ the scoped forms — both read the graph and refuse on a bad root:
 ```
 
 `FOCUS`, `FOCUS-ROOT`, `PROMOTE-SET`, and `FLEET-BLOCKED` describe the epic alone. Run the **CLOSE-SET sweep** as
-`/auto-prep` Step 4 does (`linear-set-state.sh 'Ready for Release' <IDs>`, one approval) — a nested epic whose children
-have all shipped closes here.
+`/auto-prep` Step 4 does (`mark-ready-for-release.sh --epic <ID>` per id, one approval) — a nested epic whose children
+have all shipped closes here, unless a box of its own is still unticked.
 
 ### Step 4: Boundary review — include by re-parenting, default leave out
 

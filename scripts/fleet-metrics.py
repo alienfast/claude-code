@@ -34,7 +34,9 @@ neither, and the tests-rose flag stays silent against one. `census_filed_per_shi
 `bash_ceiling_share` (`ceil%`), with the per-session `api err` and `ceiling` columns, were added 2026-11-13; older rows carry
 none. `nopick_requests`, `nopick_output_tokens` and `nopick_est_cost_usd` — the main-loop cost of the `AUTO-CONTINUE: no pick`
 iterations — were added 2026-12-09; older rows carry none. `seven_day_points` with its per-session-hour and per-shipped rates
-(the trend's `wk/h`), the weekly meter's movement, was added 2026-12-18; older rows carry none.)
+(the trend's `wk/h`), the weekly meter's movement, was added 2026-12-18; older rows carry none. Since 2026-12-19 the JSON
+`no_pick` objects count an epic run's `In flight:` waits as `inflight_ticks`, apart from `untagged_ticks`, which until then
+included them; no history-row field moved.)
 
 WHAT IT READS
   <checkout>/tmp/auto-state-<runKey>.json   run bookkeeping written by /auto Step 4
@@ -181,6 +183,12 @@ HOLD_TICK = re.compile(r"^[ \t]*AUTO-CONTINUE: no pick\b[^\n]*?(PLANNED-HOLD|BLO
 # which HOLD_TICK cannot see: 2026-11-09, a deleted session's stamp held a whole fleet that way. Counted as the `no-pick` gauge
 # beside `held`, never folded into it.
 NOPICK_TICK = re.compile(r"^[ \t]*AUTO-CONTINUE: no pick\b", re.M)
+# An epic-scoped run's wait on its own members: `next-candidates.sh --root` prints `In flight: N member(s) — <ids>` while a sibling
+# still works one, and /auto ends the tick on that note with no hold tag. It carries its cause, so it is counted apart from the
+# untagged ticks, but only once every member it names shipped in this fleet: a named member nobody shipped is a claim that reads
+# in flight and is not, and that tick stays untagged so the untagged flag still fires on it.
+# No word boundary before `In flight`: the note arrives verbatim, italic underscores included (`_In flight: …_`), or unwrapped.
+INFLIGHT_TICK = re.compile(r"^[ \t]*AUTO-CONTINUE: no pick\b[^\n]*?In flight: \d+ member\(s\)\W+((?:[A-Z]+-\d+(?:,\s*)?)+)", re.M)
 # next-candidates.sh's clause under --backlog-fallback when Backlog is as empty as the gated column: the pool ran out. Matched on
 # its core, not the whole clause, so a paraphrase that keeps this phrase still proves the drain (2026-11-22, 1 of 56 ticks); one
 # that drops it proves nothing and hold_gauge leaves it out of the proof. "nothing further pickable" is a different state.
@@ -651,6 +659,9 @@ def scan_transcript(path, agg, agent_type="main", description=""):
                         agg["outcome_times"].append(t)
                         if NOPICK_TICK.search(body):
                             agg["nopick_ticks"].append(t)
+                            inflight = INFLIGHT_TICK.search(body)
+                            if inflight:
+                                agg["inflight_ticks"][t] = re.findall(r"[A-Z]+-\d+", inflight.group(1))
                 for kind in LIMIT_HIT.findall(body):
                     agg["limit_hits"][kind.lower()] += 1
                     if t and (agg["first_limit_hit"] is None or t < agg["first_limit_hit"][0]):
@@ -979,6 +990,8 @@ def new_agg():
         "hold_ticks": [], "outcome_times": [], "loop_starts": [],
         # Untagged `AUTO-CONTINUE: no pick` tick times — outcome lines to hold_gauge, ticks to the no-pick gauge.
         "nopick_ticks": [],
+        # Of those, the ticks that name an epic's in-flight members: tick time -> the member ids named.
+        "inflight_ticks": {},
         # name -> subagent_type from this session's own Agent tool_use inputs, and how many
         # dispatches carried a name at all.
         "named_types": {}, "named_dispatches": 0,
@@ -1679,6 +1692,9 @@ def headroom_verdict(sessions, fleet_rl):
 # The weekly meter reads in whole points and sessions on one account read it moments apart, so a one-point step down is its
 # granularity. A larger fall inside one (account, resetsAt) is a login that moved without the history recording it.
 WEEKLY_FALL_POINTS = 1
+# A session can write a reading long after its last activity, and that one is the account's later state, not the session's burn, so
+# the weekly movement stops reading a session this long after its last activity.
+WEEKLY_READING_GRACE = timedelta(minutes=5)
 
 
 def week_readers(keys, exclude):
@@ -1718,15 +1734,18 @@ def weekly_movement(sessions, landings):
 
     Session-hours and ships are the fleet's own while on the key inside the segment's span: a session is on a key from each
     reading of it to its next reading of any key, its first reading reaching back to its first activity and its last forward
-    to its last. The fleet figures sum segments only when every one names the same account and no key fell, since points
-    on two accounts are two meters, and `withheld` says why they are empty."""
+    to its last. A reading taken more than WEEKLY_READING_GRACE after the session's last activity is left out: on 2026-12-19
+    four sessions that ended by 06:25Z each wrote one more at 20:04Z, and counting the 13.7 hours between as theirs read 0.26
+    points per session-hour where their own spans give 0.69. The fleet figures sum segments only when every one names the same
+    account and no key fell, since points on two accounts are two meters, and `withheld` says why they are empty."""
     timelines, by_key = {}, {}
     for s in sessions:
+        first, last = s["agg"]["first"], s["agg"]["last"]
         rows = [{**r, "when": ts(r["at"])} for r in (s.get("rate_limit_peaks") or {}).get("seven_day") or []]
-        rows = sorted((r for r in rows if r["when"]), key=lambda r: r["when"])
+        rows = sorted((r for r in rows if r["when"] and not (last and r["when"] > last + WEEKLY_READING_GRACE)),
+                      key=lambda r: r["when"])
         if not rows:
             continue
-        first, last = s["agg"]["first"], s["agg"]["last"]
         spans = []
         for i, r in enumerate(rows):
             start = min(r["when"], first) if i == 0 and first else r["when"]
@@ -2921,15 +2940,29 @@ def main():
     for s in sessions:
         a = s["agg"]
         untagged = set(a["nopick_ticks"])
-        g = hold_gauge({"hold_ticks": a["hold_ticks"] + [(t, "UNTAGGED", (False, None)) for t in a["nopick_ticks"]],
+        inflight = {t for t, members in a["inflight_ticks"].items() if set(members) <= all_shipped}
+        g = hold_gauge({"hold_ticks": a["hold_ticks"] + [(t, "IN-FLIGHT" if t in inflight else "UNTAGGED", (False, None))
+                                                         for t in a["nopick_ticks"]],
                         "outcome_times": [t for t in a["outcome_times"] if t not in untagged],
                         "loop_starts": a["loop_starts"], "last": a["last"]}, fleet_deadline_dt)
         g["untagged_ticks"] = g["kinds"].get("UNTAGGED", 0)
+        g["inflight_ticks"] = g["kinds"].get("IN-FLIGHT", 0)
+        # The no-pick time with a stated cause is the holds plus the in-flight waits; what is left is what no tag names. With no
+        # in-flight tick `named` is the hold gauge itself, so the untagged hours are the no-pick hours less the held ones.
+        named = hold_gauge({"hold_ticks": a["hold_ticks"] + [(t, "IN-FLIGHT", (False, None)) for t in sorted(inflight)],
+                            "outcome_times": [t for t in a["outcome_times"] if t not in inflight],
+                            "loop_starts": a["loop_starts"], "last": a["last"]}, fleet_deadline_dt)
+        g["untagged_hours"] = max(0.0, g["hours"] - named["hours"])
+        g["inflight_hours"] = max(0.0, named["hours"] - holds[s["run_key"]]["hours"])
+        g["inflight_unshipped"] = sorted({m for t, members in a["inflight_ticks"].items() if t not in inflight
+                                          for m in members if m not in all_shipped})
         g["cost"] = nopick_cost(a)
         nopicks[s["run_key"]] = g
     nopick_total_h = sum(g["hours"] for g in nopicks.values())
     nopick_ticks_total = sum(g["ticks"] for g in nopicks.values())
     nopick_untagged_total = sum(g["untagged_ticks"] for g in nopicks.values())
+    nopick_inflight_total = sum(g["inflight_ticks"] for g in nopicks.values())
+    nopick_inflight_h = sum(g["inflight_hours"] for g in nopicks.values())
     nopick_requests = sum(g["cost"]["requests"] for g in nopicks.values())
     nopick_output = sum(g["cost"]["output_tokens"] for g in nopicks.values())
     nopick_cost_usd = sum(g["cost"]["est_cost_usd"] for g in nopicks.values())
@@ -3333,6 +3366,8 @@ def main():
                 "no_pick": {
                     "hours": round(nopicks[s["run_key"]]["hours"], 2), "ticks": nopicks[s["run_key"]]["ticks"],
                     "untagged_ticks": nopicks[s["run_key"]]["untagged_ticks"], "kinds": nopicks[s["run_key"]]["kinds"],
+                    "inflight_ticks": nopicks[s["run_key"]]["inflight_ticks"],
+                    "inflight_hours": round(nopicks[s["run_key"]]["inflight_hours"], 2),
                     "requests": nopicks[s["run_key"]]["cost"]["requests"],
                     "output_tokens": nopicks[s["run_key"]]["cost"]["output_tokens"],
                     "est_cost_usd": round(nopicks[s["run_key"]]["cost"]["est_cost_usd"], 4),
@@ -3422,6 +3457,7 @@ def main():
             "no_pick": {
                 "session_hours": round(nopick_total_h, 1), "share": headline["nopick_share"],
                 "ticks": nopick_ticks_total, "untagged_ticks": nopick_untagged_total,
+                "inflight_ticks": nopick_inflight_total, "inflight_session_hours": round(nopick_inflight_h, 1),
                 "requests": nopick_requests, "output_tokens": nopick_output, "est_cost_usd": round(nopick_cost_usd, 4),
             },
             "throttle": {
@@ -3518,7 +3554,9 @@ def main():
               + (f"{holds[s['run_key']]['hours']:.1f}h ({holds[s['run_key']]['ticks']})" if holds[s["run_key"]]["ticks"] else "-")
               + " | "
               + (f"{nopicks[s['run_key']]['hours']:.1f}h ({nopicks[s['run_key']]['ticks']}, "
-                 f"{nopicks[s['run_key']]['untagged_ticks']} untagged)" if nopicks[s["run_key"]]["ticks"] else "-")
+                 f"{nopicks[s['run_key']]['untagged_ticks']} untagged"
+                 + (f", {nopicks[s['run_key']]['inflight_ticks']} in flight" if nopicks[s["run_key"]]["inflight_ticks"] else "")
+                 + ")" if nopicks[s["run_key"]]["ticks"] else "-")
               + f" | {sum(a['api_errors'].values())} | {a['bash_ceiling']}/{a['bash_long']} |")
         tot["span"] += span
         tot["blind"] += a["sleep_blind_s"]
@@ -3544,7 +3582,9 @@ def main():
           + (f" · held {hold_total_h:.1f}h ({100 * headline['hold_share']:.0f}% of fleet; {hold_ticks_total} no-pick ticks in "
              f"{len(hold_sessions)} of {len(sessions)} sessions)" if hold_sessions and headline["hold_share"] is not None else "")
           + (f" · no-pick {nopick_total_h:.1f}h ({100 * headline['nopick_share']:.0f}% of fleet; {nopick_ticks_total} ticks, "
-             f"{nopick_untagged_total} untagged — held plus the no-pick time no hold tag names)"
+             f"{nopick_untagged_total} untagged"
+             + (f", {nopick_inflight_total} waiting {nopick_inflight_h:.1f}h on an epic member in flight" if nopick_inflight_total else "")
+             + " — held plus the no-pick time no hold tag names)"
              if nopick_ticks_total and headline["nopick_share"] is not None else "")
           + (f" · the no-pick ticks cost {nopick_requests:,} main-loop requests, {nopick_output:,} output tokens, "
              f"${nopick_cost_usd:,.2f} estimated" if nopick_requests else "")
@@ -4237,14 +4277,18 @@ def main():
                          if "BLOCKED-HOLD" in hg["kinds"] else ""))
         # No-pick time no hold tag names: /auto ends untagged when every candidate drops as a sibling's live-owned worktree, which
         # is transient by design — an hour of it means the "live" owner is not.
+        # An epic run's wait on members in flight is not in these hours once every member it named shipped in this fleet.
         npg = nopicks[s["run_key"]]
-        untagged_h = max(0.0, npg["hours"] - holds[s["run_key"]]["hours"])
+        untagged_h = npg["untagged_hours"]
         if npg["untagged_ticks"] and untagged_h >= 1:
             flagged = True
             print(f"- **`{s['run_key']}` sat {untagged_h:.1f}h on no-pick ticks no hold tag names** — {npg['untagged_ticks']} "
                   f"untagged of {npg['ticks']} no-pick tick(s), outside `held`. /auto ends untagged when every candidate drops "
                   f"as a sibling's live-owned worktree, a transient state: read the ticks for the worktree they name and run "
-                  f"`~/.claude/scripts/wt-owner.sh` on it — a deleted session's stamp reading alive holds every session.")
+                  f"`~/.claude/scripts/wt-owner.sh` on it — a deleted session's stamp reading alive holds every session."
+                  + (f" Its ticks waited on epic member(s) in flight that no session in this fleet shipped: "
+                     f"{', '.join(npg['inflight_unshipped'])} — find who holds each."
+                     if npg["inflight_unshipped"] else ""))
         if a["dangling"]:
             flagged = True
             print(f"- `{s['run_key']}` has {a['dangling']} tool call(s) with no result — an "

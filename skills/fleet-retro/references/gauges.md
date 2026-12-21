@@ -96,6 +96,12 @@ cost, so a `hold%` rise does not by itself explain a `$/Mtok out` rise (2026-11-
 it ticks). The history row and the JSON `no_pick` object carry the same three figures (`nopick_requests`,
 `nopick_output_tokens`, `nopick_est_cost_usd` in the row).
 
+The no-pick column splits its ticks three ways: hold-tagged (the `held` column's), `untagged`, and `in flight`. An
+epic-scoped run that finds every remaining member being worked by a sibling ends its tick on `In flight: N member(s) —
+<ids>`, a wait the design asks for, and it is counted as `in flight` (`inflight_ticks`, `inflight_hours` in the JSON)
+only when every member the tick names shipped in the fleet. A tick naming a member nobody shipped stays `untagged`, so
+a dead session's claim that still reads in flight raises the untagged flag with the member ids. `np%` covers all three.
+
 ## Tests per shipped issue
 
 The net test declarations each shipped issue added, as `Tests per shipped issue: +X.X rspec examples, +Y.Y vitest

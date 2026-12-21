@@ -136,6 +136,11 @@ did; first to last was negative in four of them, and read 11 on the 2026-11-13 f
   one window, which is a login that moved without a `switched_from` row.
 - **A delta is good to a point either way**, so a key that moved a few points over a short span gives a rate worth
   nothing. Read the long keys.
+- **A key ends at the fleet's own last readings.** A session can write a reading long after its last activity, and one
+  taken more than five minutes after it is left out. Counted, such a reading stretches the session-hours past the
+  fleet's end: on 2026-12-19 four sessions that ended by 06:25Z each wrote one more at 20:04Z, and the line read 0.26
+  points per session-hour where their own spans give 0.69. The peaks on the same line are not bounded this way, so a
+  peak timed after the fleet's last record is the account's later state.
 
 ## A deliberate wind-down is not a stall
 

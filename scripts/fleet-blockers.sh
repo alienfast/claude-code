@@ -19,12 +19,14 @@
 #   its remedy row says to certify children — and it never counts fleet-workable, certified or
 #   not (an epic carrying `specified` is the BF-504 shape that burned two /auto worktree cycles
 #   on BF-95 before the label was removed). An epic closes ITSELF when its last child releases
-#   (mark-ready-for-release.sh's parent walk, keeper decision 2026-09-11); the CLOSE-SET line
-#   below is the one-time sweep for epics that were already complete before that walk existed.
+#   (mark-ready-for-release.sh's parent walk, keeper decision 2026-09-11) unless a required box
+#   in its own description is unticked; the CLOSE-SET line below lists what that walk left open:
+#   epics complete before it existed, and epics it held on their own boxes.
 #
 #   CLOSE-SET — every fetched `epic` with at least one child and every child terminal (Done /
 #   Canceled / Duplicate / Ready for Release, by state type or name — In Review is not terminal
-#   here), ready to paste into `linear-set-state.sh 'Ready for Release' <IDs>`.
+#   here). Each id goes to `mark-ready-for-release.sh --epic <ID>`, which reads the boxes this
+#   script does not and picks the state the children give the epic.
 #
 #   FLEET-BLOCKED — pool-drain hygiene, second-order: every `blocks` edge whose blocked side is
 #   a certified fleet candidate (workable state + `specified`, not label-hidden) but whose
@@ -285,8 +287,8 @@ printf '%s' "$all" | jq -r --arg me "${me_email:-}" --argjson deployed "$deploye
             | gate_tags($m[$p]) as $t
             | $p + (if ($t | length) > 0 then "[\($t | join("; "))]" else "" end) ] | join(", "))
      else "PROMOTE-SET: (none)" end) as $promote_line
-  # Every fetched epic already complete — the one-time sweep batch (linear-set-state.sh "Ready for
-  # Release" <IDs>); from here on mark-ready-for-release.sh closes them when the last child releases.
+  # Every fetched epic whose children are all terminal: each id goes to mark-ready-for-release.sh --epic,
+  # which closes it or names the box of its own that holds it open.
   # No apostrophes in this block — the jq program is one single-quoted shell string.
   | ([ $m | to_entries[] | select(.value.closeable and (.value.labels | index("epic"))) | .key ] | sort) as $closeable
   | (if ($closeable | length) > 0 then "CLOSE-SET: " + ($closeable | join(", ")) else "CLOSE-SET: (none)" end) as $close_line

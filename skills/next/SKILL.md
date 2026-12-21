@@ -192,8 +192,9 @@ work is human-performed; no mode runs one, and targeted `/auto <ID>` refuses it 
 unattended mode runs one — targeted `/auto <ID>` refuses it, and it is absent from the `solo` and `needs decision`
 listings as well — until a person removes the label; `standards/issue-spec.md` § The `hold` label), and `epic` (a delegated container
 whose children carry the work — certify per child; the epic closes itself when its last child releases via
-`mark-ready-for-release.sh`'s parent walk — so it never counts fleet-workable, matching `fleet-blockers.sh` and
-`fleet-forecast.py`), `deploy-gated` (held until every `blocks` blocker reaches one of the project's
+`mark-ready-for-release.sh`'s parent walk, unless a required box of its own is unticked — so it never counts
+fleet-workable, matching `fleet-blockers.sh` and `fleet-forecast.py`), `deploy-gated` (held until every `blocks`
+blocker reaches one of the project's
 `$LINEAR_DEPLOYED_STATES`; surfaced via `--label deploy-gated` — `standards/issue-spec.md` § The `deploy-gated` label),
 and — with no label — every issue a running `/fleet-sequence` holds, named in a trailing note. Whenever a gate hid candidates the script appends a hidden-count note — surface those verbatim.
 The count spans every fetched issue carrying the label, including states no ranking lists, so a note exceeding the

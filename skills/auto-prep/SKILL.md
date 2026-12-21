@@ -197,8 +197,11 @@ and `FLEET-BLOCKED:` summary lines, never on empty output:
 ```
 
 **Epic auto-close sweep — before reading FOCUS.** `mark-ready-for-release.sh` closes an epic itself once every child is
-terminal; the `CLOSE-SET:` line lists epics complete before that walk existed. Run the batch with one approval:
-`~/.claude/scripts/linear-set-state.sh 'Ready for Release' <IDs>`. `CLOSE-SET: (none)` is steady state.
+terminal and no required box in the epic's own description is unticked; the `CLOSE-SET:` line lists the epics that walk
+left open: ones complete before it existed, and ones it held on their own boxes. With one approval, run
+`~/.claude/scripts/mark-ready-for-release.sh --epic <ID>` once per id: it picks the state the epic's children give it and
+refuses, naming each box, while one is unticked. A refused epic goes on the keeper's list with its boxes; never move it
+with `linear-set-state.sh`, which checks neither. `CLOSE-SET: (none)` is steady state.
 
 **FOCUS is the report's headline** — the keeper's unblock list for the unstarted stage (Planned/Todo, the committed
 release scope that stage-first ranking drains first): every unstarted issue classified fleet-workable /
