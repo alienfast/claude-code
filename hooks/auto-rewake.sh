@@ -80,7 +80,7 @@
 # `done` within 10s), and a loop's final turn is a wakeup's, so the row keeps whatever state the agent view last gave it.
 # Measured the same day on a three-session fleet: all three drained at the deadline and sat listed as `working` (two) and
 # `blocked`/"Needs input" (one) for hours; the daemon's 60-minute idle retirement — the only other thing that ends such a
-# row — did not fire at all that day (its log went silent at 09:28 CDT), and basefund's /pr-merge-deferred, which gates on
+# row — did not fire at all that day (its log went silent at 09:28 CDT), and acme's /pr-merge-deferred, which gates on
 # the registry, waited on them all morning. So on a Stop whose turn ended the loop AND whose session's ledger is terminal,
 # this hook waits RETIRE_DELAY (30s — long enough for a following turn's records to land, which turns_since then sees),
 # stands down if anything followed, and otherwise runs `claude stop <id>` then `claude rm <id>`. Measured 2026-10-04: `stop`

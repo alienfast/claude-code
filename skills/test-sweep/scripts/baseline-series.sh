@@ -16,7 +16,7 @@
 #   baseline-series.sh --repo DIR --suite NAME [--days N]
 #
 #   --repo DIR      the project checkout (any worktree; the cache is shared through the git common dir)
-#   --suite NAME    the cache's suite name (basefund: rspec)
+#   --suite NAME    the cache's suite name (acme: rspec)
 #   --days N        window length in days, by recorded_at (default 30); 0 means no window
 #
 # OUTPUT (one verdict per line)

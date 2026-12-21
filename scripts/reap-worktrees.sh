@@ -11,7 +11,7 @@
 #      surfaces cleanup while a session is running, so a cancel outside that window orphans the worktree.
 #   3. `/finish merge` whose cleanup failed — finish-merge.sh lands the merge, then `git worktree remove`
 #      refuses over an untracked or modified file it will never --force past; it prints CLEANUP-FAILED and
-#      leaves the worktree, its branch, and its refs/finish-merge orig ref behind (2026-10-07: eleven basefund
+#      leaves the worktree, its branch, and its refs/finish-merge orig ref behind (2026-10-07: eleven acme
 #      issues, a tool-written AGENTS.md in each). The branch tip is then a sibling of source, not an ancestor,
 #      so "merged" here is also decided by content (content_contained below).
 #
@@ -216,7 +216,7 @@ is_ancestor() {
 # True when <ref> already carries <branch>'s content: a dry-run merge of <branch> into <ref> yields <ref>'s own
 # tree. This is what finish-merge.sh's divergent merge looks like afterwards — it lands a NEW merge commit on
 # source (parents [source, the branch's original tip], the worktree's resolved tree) and leaves the worktree
-# branch's own tip a sibling of source, which is_ancestor can never see: eleven basefund worktrees read
+# branch's own tip a sibling of source, which is_ancestor can never see: eleven acme worktrees read
 # "active" that way on 2026-10-07. A conflict exits 1 and still prints a tree id on its first line, and a git
 # without --write-tree (< 2.38) exits non-zero too; both read as not merged. A zero-commit branch is trivially
 # contained, so guard A gates this exactly as it gates the ancestor test (PL-459).
@@ -399,7 +399,7 @@ husk_ledger_name() {
 # Reclaim a ledger-only husk: a directory under .claude/worktrees/ that git no longer lists, holding nothing but
 # harness ledgers directly under tmp/. The ledger mods (effort-phase, loop-boundary, spawn-policy) resolve their path
 # once at session start, and until 2026-10-10 that path was the worktree on a session resumed inside one, so every
-# write after /finish removed the worktree recreated the directory. Three sat in basefund for nine days, each printing
+# write after /finish removed the worktree recreated the directory. Three sat in acme for nine days, each printing
 # STRAY on every hourly pass — and a husk is not inert: every `[ -d <owner> ]` liveness test reads it as a live
 # checkout, so the project's stack-slot registry kept two slots and their docker stacks, and the stack-sweep gate
 # below saw nothing dead (2026-10-19).
@@ -728,16 +728,28 @@ bounded_run() {
 }
 
 # The two gate predicates below decide whether `tools/stack-slot reap` has teardown work (its pass 1 or pass 2). They read the registry
-# ($HOME/.basefund/stack-slots/<N>.slot), docker, lsof and git directly rather than invoking `tools/stack-slot`, so the hourly check takes no registry
+# (<registry dir>/<N>.slot), docker, lsof and git directly rather than invoking `tools/stack-slot reap`, so the hourly check takes no registry
 # lock and changes nothing. Each mirrors the tool function named on it; change them together.
 #
+# The registry is read from the tool's source, and the tool is never run for it: the source's one REG_DIR assignment, when that is the literal
+# "${HOME}/<path>" (matched as text, so the same line inside a heredoc counts). Every other shape (a sourced or derived value, a second
+# assignment, a `registry-dir` subcommand) prints nothing, and that repo then has no full-reap trigger: the predicates mirror the tool that
+# declares its registry this way, not every tool named stack-slot.
+_stack_slot_registry_dir() {   # $1 slot tool
+  local tool="$1" lines v
+  lines=$(grep -E '(^|[^A-Za-z0-9_])REG_DIR=' "$tool" 2>/dev/null || true)
+  case "$lines" in ''|*$'\n'*) return 0 ;; esac
+  v=$(printf '%s\n' "$lines" | sed -n 's/^REG_DIR="\${HOME}\(\/[^"$`\\]*\)".*$/\1/p')
+  [ -z "$v" ] || printf '%s\n' "$HOME$v"
+}
+
 # Registry arm, mirroring cmd_reap pass 1. True (exit 0) iff an entry would be torn down: slot >= 2 (FLOOR), not flagged by corrupt_slot_reason
 # (every check mirrored), and an owner that owner_state calls gone or husk -- a well-formed entry with no owner= line reads as gone there too.
 # An owner git cannot resolve is kept and warned about by the tool, so it is no trigger. A husk (reclaim_husk) is a directory with no .git of its
 # own that git resolves to another toplevel. A <N>.slot that is a directory is neither unreadable nor empty and counts no owner= line, so the tool
 # reads it as ownerless (gone) and so does this arm; grep's error on it is silenced.
-_stack_slot_registry_has_reclaimable_entry() {
-  local reg_dir="$HOME/.basefund/stack-slots" f n owner trimmed top owner_lines
+_stack_slot_registry_has_reclaimable_entry() {   # $1 registry dir
+  local reg_dir="$1" f n owner trimmed top owner_lines
   [ -d "$reg_dir" ] || return 1
   for f in "$reg_dir"/*.slot; do
     [ -e "$f" ] || continue
@@ -764,9 +776,11 @@ _stack_slot_registry_has_reclaimable_entry() {
 # listening on its slot's ingress port; pass 2 only reports a listening one. The caller has established docker, its daemon and lsof (stack-slot's own
 # listener test reads a missing lsof as nothing listening). A failed or timed-out `compose ls` skips the probe, logged, and is no trigger.
 # The pattern admits no leading zero: a name like bf-s08 would make the port arithmetic below fail on an invalid octal and abort the run, and
-# stack_derive never creates one, so it is deliberately not counted.
-_stack_slot_has_unregistered_orphan() {
-  local reg_dir="$HOME/.basefund/stack-slots" p num projects
+# stack_derive never creates one, so it is deliberately not counted. The bf-s<N> projects belong to the tool whose source names them: under any
+# other repo's registry every one of them reads as unregistered, so a tool that never names them is no trigger.
+_stack_slot_has_unregistered_orphan() {   # $1 registry dir, $2 slot tool
+  local reg_dir="$1" p num projects
+  { [ -n "$reg_dir" ] && grep -q 'bf-s' "$2" 2>/dev/null; } || return 1
   # -q, not --format '{{.Name}}': compose's ls accepts only table|json for --format; 2>/dev/null would swallow the rejection, so the loop would see nothing.
   projects=$(bounded_run "$STACK_DOCKER_BOUND_SECS" docker compose ls --all -q) || {
     err "  (docker compose ls failed or timed out -- unregistered stack probe skipped)"
@@ -813,7 +827,7 @@ _stack_slot_has_unregistered_orphan() {
 # A failed full reap (the registry lock held past its bound, a stale lock) must not cost the hour's disk pass, so it
 # falls back to `--disk-only` where the tool has it.
 sweep_orphan_stacks() {
-  local repo="$1" mode="$2" args=() full_ok=1 disk_ok=0 rc=0
+  local repo="$1" mode="$2" args=() full_ok=1 disk_ok=0 rc=0 reg_dir=""
   local slot_tool="$repo/tools/stack-slot"
   [ -x "$slot_tool" ] || return 0   # repo has no stack-slot registry -- nothing to sweep
   if [ "$mode" = list ]; then
@@ -827,7 +841,12 @@ sweep_orphan_stacks() {
   # stack-slot's pass 2 reads a missing lsof as nothing listening and tears down a live unregistered stack, so the full reap is never chosen without it.
   have lsof || { full_ok=0; err "  (lsof not found -- full stack reap skipped)"; }
   grep -q -- '--disk-only)' "$slot_tool" 2>/dev/null && disk_ok=1
-  if [ "$full_ok" = 1 ] && { _stack_slot_registry_has_reclaimable_entry || _stack_slot_has_unregistered_orphan; }; then
+  if [ "$full_ok" = 1 ]; then
+    reg_dir=$(_stack_slot_registry_dir "$slot_tool")
+    # Said every pass: with no readable registry neither arm can fire, so a tool that changed how it declares one would otherwise stop being reaped in silence.
+    [ -n "$reg_dir" ] || err "  (stack-slot declares no registry this sweep can read -- full stack reap is never triggered here)"
+  fi
+  if [ "$full_ok" = 1 ] && { _stack_slot_registry_has_reclaimable_entry "$reg_dir" || _stack_slot_has_unregistered_orphan "$reg_dir" "$slot_tool"; }; then
     args=(reap)
   elif [ "$disk_ok" = 1 ]; then
     args=(reap --disk-only)
@@ -916,7 +935,7 @@ sweep_orphan_processes() {
 # Reclaim identity sidecars whose worktree is gone. wt-identity.sh stamps every /start wt worktree into
 # <repo>/.claude/worktree-identity/wt-identity-<slug>.env, and the removal paths (finish-merge.sh, this script,
 # finish-recover.sh) delete it with the worktree — but a worktree removed by hand or by the harness's own
-# teardown leaves its file behind, and until 2026-10-07 no path deleted any: basefund held 1,025 of them
+# teardown leaves its file behind, and until 2026-10-07 no path deleted any: acme held 1,025 of them
 # against one live worktree. A sidecar outliving its worktree is not inert, either — every loader has to
 # defend against a stale same-issue sidecar being read for a recreated worktree.
 #
@@ -960,7 +979,7 @@ sweep_stale_identity_sidecars() {
 # Reclaim what a landed merge leaves when its worktree is gone but its branch is not. finish-merge.sh records
 # each worktree branch's original tip under refs/finish-merge/<branch, slashes as dashes>-orig and deletes the
 # ref with the branch on a clean removal; a removal it could not make (its CLEANUP-FAILED) keeps both, and the
-# hand cleanup of the directory that follows routinely forgets them (basefund 2026-10-07: three such branches).
+# hand cleanup of the directory that follows routinely forgets them (acme 2026-10-07: three such branches).
 # A branch is a candidate only on that signature — its orig ref exists and no worktree has it checked out —
 # and goes only when it is merged (ancestor, or by content) into a ref that already carries its original tip,
 # the parent the landed merge commit names: the default branch first, then whatever else contains the tip,

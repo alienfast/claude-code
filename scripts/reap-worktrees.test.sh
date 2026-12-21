@@ -36,7 +36,7 @@ ROOT=$(mktemp -d)
 # to build leaves its `r=$(build_case …)` empty, and `reap-worktrees.sh reap ""` then resolves the repo set from
 # the REGISTRIES under $HOME/.claude — the symlinked real checkout, so the real worktree-repos.txt — and runs a
 # live reap over every registered repo (measured 2026-10-08: one broken fixture sent the suite's `reap` at
-# basefund and two other repos; nothing was eligible that pass). The two probes that SOURCE the script use
+# acme and two other repos; nothing was eligible that pass). The two probes that SOURCE the script use
 # $REAPER directly.
 SCRIPT="$ROOT/reap-guard.sh"
 printf '#!/usr/bin/env bash\n[ -n "${2:-}" ] || { echo "FIXTURE: reap-worktrees.sh invoked with no repo — a fixture failed to build; refusing, since the registries name live repos" >&2; exit 1; }\nexec %q "$@"\n' "$REAPER" > "$SCRIPT"
@@ -384,7 +384,7 @@ ck "the worktree's identity sidecar goes with it" GONE \
 echo "== identity sidecars: one outlives its worktree only until the next pass =="
 
 # The leak this sweep closes: the removal paths now delete a worktree's sidecar with it, but a worktree removed
-# by hand never did, and before 2026-10-07 nothing deleted any — basefund held 1,025 against one live worktree.
+# by hand never did, and before 2026-10-07 nothing deleted any — acme held 1,025 against one live worktree.
 # Stale iff the recorded directory is gone AND the conventional path for the slug is gone; the grace applies as
 # to worktrees; only wt-identity-*.env files are candidates.
 r=$(build_case sidecars BF-950 started 1 1 fresh)      # dirty + fresh => the worktree itself is KEPT
@@ -620,9 +620,23 @@ EOF
 chmod +x "$stack_stub/docker" "$stack_stub/lsof"
 r=$(build_case sweep_stack BF-941 started 1 1 fresh)   # dirty + active issue => worktree kept, no reap noise
 mkdir -p "$r/tools"
-# The stub carries the real tool's parser arm, which is what the reaper probes for before it uses the flag.
+# The stub carries the real tool's parser arm, which is what the reaper probes for before it uses the flag, and names its registry and its
+# compose projects the ways the reaper reads them from the source. STUB_REGISTRY picks how the source declares the registry (literal, the
+# default; trailing, the literal with a comment after it; second and indented, the literal then a second assignment at column 0 or inside an
+# `if`; dollar, a path with an expansion in it; exported, the literal behind `export`; subcommand, a sourced value behind a `registry-dir` arm
+# that answers the live registry and leaves a marker when run; none) and STUB_NO_PROJECTS drops the bf-s<N> name.
 stack_slot_stub() {   # stack_slot_stub <with-disk-only|pre-disk-only> [fail-full]: a bare `reap` exits non-zero, as when the registry lock is held
   { printf '#!/usr/bin/env bash\n'
+    case "${STUB_REGISTRY:-literal}" in
+      literal)    printf 'REG_DIR="${HOME}/.acme/stack-slots"\n' ;;
+      trailing)   printf 'REG_DIR="${HOME}/.acme/stack-slots"   # one file per claimed slot\n' ;;
+      second)     printf 'REG_DIR="${HOME}/.acme/stack-slots"\nREG_DIR="${STACK_REG:-$REG_DIR}"\n' ;;
+      indented)   printf 'REG_DIR="${HOME}/.acme/stack-slots"\nif [ -n "${STACK_REG:-}" ]; then\n  REG_DIR="$STACK_REG"\nfi\n' ;;
+      dollar)     printf 'REG_DIR="${HOME}/.acme/$SLOT_SUFFIX"\n' ;;
+      exported)   printf 'export REG_DIR="${HOME}/.acme/stack-slots"\n' ;;
+      subcommand) printf 'REG_DIR="$STACK_REGISTRY_DIR"\ncase "${1:-}" in\n  registry-dir) : > "%s"; echo "%s"; exit 0;;\nesac\n' "$ROOT/registry-dir-ran" "$REG" ;;
+    esac
+    [ -n "${STUB_NO_PROJECTS:-}" ] || printf '# compose projects: bf-s<N>\n'
     [ "$1" = with-disk-only ] && printf 'case "${2:-}" in --disk-only) ;; esac\n'
     printf 'echo "STACK-SLOT args=[$*]"\n'
     [ "${2:-}" = fail-full ] && printf '[ "${1:-}" = reap ] && [ -z "${2:-}" ] && exit 3\nexit 0\n'
@@ -630,7 +644,7 @@ stack_slot_stub() {   # stack_slot_stub <with-disk-only|pre-disk-only> [fail-ful
   chmod +x "$r/tools/stack-slot"
 }
 stack_slot_stub with-disk-only
-REG="$HOME/.basefund/stack-slots"; mkdir -p "$REG"
+REG="$HOME/.acme/stack-slots"; mkdir -p "$REG"
 
 printf 'owner=%s\nmode=test\n' "$r" > "$REG/2.slot"          # owner present => no teardown work to do
 out=$(PATH="$stack_stub:$PATH" $SCRIPT reap "$r" 2>&1)
@@ -650,8 +664,33 @@ stack_slot_stub with-disk-only
 out=$(PATH="$stack_stub:$PATH" $SCRIPT reap "$r" 2>&1)
 ck "stack sweep: a dead owner runs the full reap, not the disk pass" 'STACK-SLOT args=\[reap\]' "$out"
 
+# The registry is the one literal the tool's source assigns REG_DIR, and the tool is never run to ask for it. Slot 3's owner is gone and bf-s5
+# is an orphan, so both arms fire the moment a registry resolves: for each shape that must not resolve, that is all that keeps the full reap away.
+NO_REGISTRY='declares no registry this sweep can read'
+STUB_REGISTRY=none stack_slot_stub with-disk-only
+out=$(FAKE_COMPOSE_LS="local bf-s1 bf-s5" PATH="$stack_stub:$PATH" $SCRIPT reap "$r" 2>&1)
+ck "stack sweep: a tool that names no registry gets the disk pass only" 'STACK-SLOT args=\[reap --disk-only\]' "$out"
+ck "stack sweep: a tool that names no registry is said so" "$NO_REGISTRY" "$out"
+STUB_REGISTRY=subcommand stack_slot_stub with-disk-only
+out=$(FAKE_COMPOSE_LS="local bf-s1 bf-s5" PATH="$stack_stub:$PATH" $SCRIPT reap "$r" 2>&1)
+ck "stack sweep: a registry-dir subcommand is not a registry the gate reads, disk pass only" 'STACK-SLOT args=\[reap --disk-only\]' "$out"
+ck "stack sweep: the tool is never run to ask for its registry" UNASKED "$([ -e "$ROOT/registry-dir-ran" ] && echo ASKED || echo UNASKED)"
+STUB_REGISTRY=second stack_slot_stub with-disk-only
+out=$(FAKE_COMPOSE_LS="local bf-s1 bf-s5" PATH="$stack_stub:$PATH" $SCRIPT reap "$r" 2>&1)
+ck "stack sweep: a second REG_DIR assignment leaves the registry undecided, disk pass only" 'STACK-SLOT args=\[reap --disk-only\]' "$out"
+for shape in indented dollar exported; do
+  STUB_REGISTRY=$shape stack_slot_stub with-disk-only
+  out=$(FAKE_COMPOSE_LS="local bf-s1 bf-s5" PATH="$stack_stub:$PATH" $SCRIPT reap "$r" 2>&1)
+  ck "stack sweep: REG_DIR in the $shape shape is not a registry the gate reads, disk pass only" 'STACK-SLOT args=\[reap --disk-only\]' "$out"
+done
+STUB_REGISTRY=trailing stack_slot_stub with-disk-only
+out=$(PATH="$stack_stub:$PATH" $SCRIPT reap "$r" 2>&1)
+ck "stack sweep: a literal followed by a comment still names the registry" 'STACK-SLOT args=\[reap\]' "$out"
+ck "stack sweep: a readable registry is not reported missing" QUIET "$(printf '%s' "$out" | grep -q "$NO_REGISTRY" && echo SAID || echo QUIET)"
+stack_slot_stub with-disk-only
+
 # A husk owner -- the directory exists with no .git entry, recreated by a session's ledger writes after the worktree
-# was removed -- is dead too: under a bare -d it read alive and kept two basefund slots and their stacks for nine days
+# was removed -- is dead too: under a bare -d it read alive and kept two acme slots and their stacks for nine days
 # (2026-10-19). The linked worktree beside it, whose .git is a FILE, is the control.
 mkdir -p "$r/husk-owner/tmp"; : > "$r/husk-owner/tmp/effort-ledger-h.jsonl"
 printf 'owner=%s\nmode=test\n' "$r/husk-owner" > "$REG/3.slot"
@@ -732,6 +771,11 @@ rmdir "$REG/4.slot"
 # 8443 + (N-1)*100. Every registered owner here is alive, so only the docker arm can fire.
 out=$(FAKE_COMPOSE_LS="local bf-s1 bf-s5" PATH="$stack_stub:$PATH" $SCRIPT reap "$r" 2>&1)
 ck "stack sweep: an unregistered non-listening bf-s5 runs the full reap" 'STACK-SLOT args=\[reap\]' "$out"
+# The same orphan belongs to the tool that names bf-s<N>: another repo's tool reads every such project as unregistered, and must not fire on it.
+STUB_NO_PROJECTS=1 stack_slot_stub with-disk-only
+out=$(FAKE_COMPOSE_LS="local bf-s1 bf-s5" PATH="$stack_stub:$PATH" $SCRIPT reap "$r" 2>&1)
+ck "stack sweep: a tool that names no bf-s project ignores the orphan, disk pass only" 'STACK-SLOT args=\[reap --disk-only\]' "$out"
+stack_slot_stub with-disk-only
 out=$(FAKE_COMPOSE_LS="local bf-s1 bf-s5" FAKE_LISTEN_PORTS="8843" PATH="$stack_stub:$PATH" $SCRIPT reap "$r" 2>&1)
 ck "stack sweep: an unregistered but listening bf-s5 is only reported, disk pass only" 'STACK-SLOT args=\[reap --disk-only\]' "$out"
 out=$(FAKE_COMPOSE_LS="local bf-s1" PATH="$stack_stub:$PATH" $SCRIPT reap "$r" 2>&1)
@@ -815,9 +859,9 @@ rm -f "$REG/3.slot"
 # errexit mode prints FIRED only when the arm fired and ran to the end.
 registry_gate() {   # registry_gate <errexit|plain> <KEY=VALUE>...
   local mode="$1"; shift
-  bash -c '. "$1" list "$2" >/dev/null 2>&1; mode=$3; shift 3; export "$@"
-    if [ "$mode" = errexit ]; then set -e; _stack_slot_registry_has_reclaimable_entry; echo FIRED
-    else set +e; _stack_slot_registry_has_reclaimable_entry && echo FIRED || echo QUIET; fi' _ "$REAPER" "$ghost" "$mode" "$@" 2>&1
+  REG="$REG" bash -c '. "$1" list "$2" >/dev/null 2>&1; mode=$3; shift 3; export "$@"
+    if [ "$mode" = errexit ]; then set -e; _stack_slot_registry_has_reclaimable_entry "$REG"; echo FIRED
+    else set +e; _stack_slot_registry_has_reclaimable_entry "$REG" && echo FIRED || echo QUIET; fi' _ "$REAPER" "$ghost" "$mode" "$@" 2>&1
 }
 printf 'owner=%s\nmode=test\n' "$ROOT/plain-owner" > "$REG/5.slot"      # git cannot resolve it: kept, and git exits non-zero
 printf 'owner=%s\nmode=test\n' "$gone" > "$REG/6.slot"                  # the entry after it must still be reached
@@ -845,11 +889,11 @@ echo "== merged by content: the finish-merge.sh shape, whose branch tip is a sib
 # build_fm_shape <name> <issue> → repo path. The 2026-10-07 leftover, produced by the REAL finish-merge.sh: the branch
 # commits, source advances underneath it, a tool drops an untracked file into the worktree, and the merge lands on
 # main as a merge commit built with commit-tree — parents [main, original tip] — while `git worktree remove`
-# refuses. The branch tip is then a sibling of main, which the ancestor test can never see; eleven basefund
+# refuses. The branch tip is then a sibling of main, which the ancestor test can never see; eleven acme
 # issues sat in exactly this state reading "active". The first invocation merges source into the worktree and
 # stops at the merged-tree gate (exit 5); the second lands it (exit 0).
 # An optional third argument names the source branch (default main): it is forked from main and the main checkout
-# moves onto it, so the merge lands there and the default branch stays behind — the basefund shape (day branch
+# moves onto it, so the merge lands there and the default branch stays behind — the acme shape (day branch
 # `wednesday`, default `main`).
 build_fm_shape() {
   local name="$1" issue="$2" source="${3:-main}" repo slug wt msg rc1 rc2
@@ -903,7 +947,7 @@ if git -C "$r" merge-tree --write-tree main main >/dev/null 2>&1; then
   ck "main still carries the work" '^x$' "$(git -C "$r" show main:f)"
 
   # The PL-459 guard is load-bearing here: a just-forked worktree's tip equals its baseline, so a dry-run merge
-  # returns source's own tree and the content test reads "contained" — measured on a fresh basefund worktree.
+  # returns source's own tree and the content test reads "contained" — measured on a fresh acme worktree.
   r=$(build_case zero_contained BF-971 started 0 0 idle)
   echo sibling > "$r/sibling"; git -C "$r" add sibling; git -C "$r" -c user.email=t@t -c user.name=t commit -q -m sibling
   ck "fixture: a zero-commit branch reads contained by the dry-run merge" yes \
@@ -944,7 +988,7 @@ if git -C "$r" merge-tree --write-tree main main >/dev/null 2>&1; then
   ck "reap deletes the orig ref whose branch is gone" GONE "$(orig_ref_state "$r" user-bf-999)"
   ck "the unmerged leftover and its orig ref survive" 'PRESENT/PRESENT' "$(branch_state "$r" user/bf-975)/$(orig_ref_state "$r" user-bf-975)"
   ck "main still carries bf-974's work" '^x$' "$(git -C "$r" show main:f)"
-  # The basefund shape: the merge landed on a day branch the default branch does not carry, and a sibling leftover
+  # The acme shape: the merge landed on a day branch the default branch does not carry, and a sibling leftover
   # forked from that day branch afterwards contains the work too (and sorts before it). The target must be the day
   # branch — a branch with an orig ref of its own is never a mainline.
   r=$(build_fm_shape fm_day_branch BF-977 wednesday)

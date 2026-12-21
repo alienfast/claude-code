@@ -24,7 +24,7 @@ explicit grant. Read [standards/git.md](standards/git.md) before any git operati
   guide.
 - Lint and type-check before committing ([standards/project-commands.md](standards/project-commands.md)), and run the
   project's check before every push of a change no check has passed (a tip `/finish merge` landed has; a commit made
-  beneath it under the lint-and-type-check bar alone has not). A suite the check does not run (basefund's rspec) is
+  beneath it under the lint-and-type-check bar alone has not). A suite the check does not run (acme's rspec) is
   owed in full only where CI will not run it — an unattended `/finish merge` — and as the targeted set the change
   names before an interactive push to a PR branch, where CI's build of the pushed tree is the full-suite gate
   ([standards/git.md](standards/git.md#a-push-is-a-request-for-ci)). Type checking is hard-gated in `/quality-review`
@@ -43,6 +43,9 @@ explicit grant. Read [standards/git.md](standards/git.md) before any git operati
 - Machine-local state a `~/.claude` script keeps across sessions goes in `~/.claude/local/` (gitignored), never under a
   harness-written directory (`telemetry/`, `state/`, `sessions/`, `tasks/`), and a built-in fallback must be surfaced
   where a human looks.
+- Tracked files and commit messages in this repo never name a private company or project. Examples and measurements
+  cite `acme` (and names built on it, such as `acme-control-panel`); `~/.claude/local/stand-ins.md` (gitignored) names
+  the real one on a machine that has it, for the instruction that must act on the real thing.
 - Create documentation only when explicitly requested. Do not modify generated or build artifacts.
 - Always Read a file before Write or Edit. If Write fails, Read and retry; never work around it with shell redirection,
   and never create duplicate or debug files as a workaround.

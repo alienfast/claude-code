@@ -2,7 +2,7 @@
 # suite-baseline-cache.sh — share one full-suite result between every session working on a repo, keyed by the
 # hash of the working tree the run measured.
 #
-# WHY THIS EXISTS: a suite `pnpm check` does not run (basefund's rspec) runs in full once per change, and a red
+# WHY THIS EXISTS: a suite `pnpm check` does not run (acme's rspec) runs in full once per change, and a red
 # example is attributed against the tree the session forked. Every session in a fleet forks the same tip, so
 # without a shared record each red would re-measure, with eight workers, a tree a sibling measured moments
 # earlier, and a serialized sequence would re-measure the tree its predecessor just verified. The result is a

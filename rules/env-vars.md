@@ -28,7 +28,7 @@ const secret = assertEnvVariable('SESSION_SECRET')
 
 `assertEnvVariable(name)` reads `process.env[name]`, throws `Expected to find value for ENV variable <name>` when missing/empty, and returns a narrowed `string`. Prefer it over hand-rolled `if (!x) throw` guards — it removes duplication and gives you the non-optional type for free. Server/Node contexts only (it touches `process.env`).
 
-The import path is project-specific: `@repo/common-node/assertEnvVariable` in basefund, `@alienfast/common-node` in the published tools repos. Copy the specifier from an existing call site rather than assuming either one.
+The import path is project-specific: `@repo/common-node/assertEnvVariable` in acme, `@alienfast/common-node` in the published tools repos. Copy the specifier from an existing call site rather than assuming either one.
 
 ## Request boundaries may degrade gracefully
 

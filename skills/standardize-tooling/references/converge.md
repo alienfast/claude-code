@@ -14,26 +14,27 @@ live checkout. If a needed source checkout is absent, stop and tell the user rat
 
 ## Source-of-truth map
 
-`~/projects/basefund` is primary (monorepo, consumes the private `@alienfast` GitHub Packages registry, not
+`~/projects/acme` is primary (monorepo, consumes the private `@alienfast` GitHub Packages registry, not
 npm-published). `~/projects/gltfjsx` is the single-package + published + tsdown worked example.
-`~/projects/vite-plugin-i18next-loader` is the OIDC release template.
+`~/projects/vite-plugin-i18next-loader` is the OIDC release template. `acme` and every name built on it are stand-ins,
+resolved through `~/.claude/local/stand-ins.md` (see SKILL.md's Read-live rule).
 
 | Concern | Canonical source (read live) |
 | --- | --- |
-| `pnpm-workspace.yaml` — registries, hoist, overrides, `blockExoticSubdeps` (monorepo) | `basefund/pnpm-workspace.yaml` |
+| `pnpm-workspace.yaml` — registries, hoist, overrides, `blockExoticSubdeps` (monorepo) | `acme/pnpm-workspace.yaml` |
 | `pnpm-workspace.yaml` — cooldown + `allowBuilds` only (single-package shape) | `gltfjsx/pnpm-workspace.yaml` |
-| `biome.jsonc` — monorepo, with `overrides` | `basefund/biome.jsonc` |
+| `biome.jsonc` — monorepo, with `overrides` | `acme/biome.jsonc` |
 | `biome.jsonc` — single-package, with `vcs` block | `gltfjsx/biome.jsonc` |
-| `.markdownlint-cli2.jsonc` | `basefund/.markdownlint-cli2.jsonc` (or `gltfjsx` for the `MD041`-off badge case) |
-| `.ncurc.cjs` | `basefund/.ncurc.cjs` (`workspaces: true`) or `gltfjsx/.ncurc.cjs` (single) |
+| `.markdownlint-cli2.jsonc` | `acme/.markdownlint-cli2.jsonc` (or `gltfjsx` for the `MD041`-off badge case) |
+| `.ncurc.cjs` | `acme/.ncurc.cjs` (`workspaces: true`) or `gltfjsx/.ncurc.cjs` (single) |
 | `.madgerc` (`skipTypeImports`) | `gltfjsx/.madgerc` |
-| `check`/`check-*` scripts | `basefund/package.json` (turbo) or `gltfjsx/package.json` (single) |
-| `.vscode/settings.json`, `extensions.json` | `gltfjsx/.vscode/` (cleanest) or `basefund/.vscode/` |
-| `.vscode/tasks.json` → `check-types` | `gltfjsx/.vscode/tasks.json` (single) or `basefund/.vscode/tasks.json` (mono matchers) |
-| `.jscpd.json`, `.claude/rules/check-clones.mjs`, `tools/scripts/merge-jscpd-baseline.mjs`, `tools/scripts/nodeRuntime.ts`, the two `tools/scripts/*.test.ts`, the `.gitattributes` line, the `prepare` registration | `basefund/…` at the same paths; `bfp-control-panel/…` for the no-CI, TypeScript-only adaptation and its `tools/scripts/vitest.config.ts` |
+| `check`/`check-*` scripts | `acme/package.json` (turbo) or `gltfjsx/package.json` (single) |
+| `.vscode/settings.json`, `extensions.json` | `gltfjsx/.vscode/` (cleanest) or `acme/.vscode/` |
+| `.vscode/tasks.json` → `check-types` | `gltfjsx/.vscode/tasks.json` (single) or `acme/.vscode/tasks.json` (mono matchers) |
+| `.jscpd.json`, `.claude/rules/check-clones.mjs`, `tools/scripts/merge-jscpd-baseline.mjs`, `tools/scripts/nodeRuntime.ts`, the two `tools/scripts/*.test.ts`, the `.gitattributes` line, the `prepare` registration | `acme/…` at the same paths; `bfp-control-panel/…` for the no-CI, TypeScript-only adaptation and its `tools/scripts/vitest.config.ts` |
 | `.jscpd-baseline.json` | **never copied** — generated from the target's own tree by `node .claude/rules/check-clones.mjs --update` |
-| `renovate.json`, `.github/workflows/renovate.yml` | `basefund/…` at the same paths; `basefund-control-panel/…` for the single-package, no-Docker, no-CircleCI reduction |
-| `.claude/update.sh` | `basefund/.claude/update.sh` (the frame); `basefund-control-panel/.claude/update.sh` for a Vercel-deployed app's tool block |
+| `renovate.json`, `.github/workflows/renovate.yml` | `acme/…` at the same paths; `acme-control-panel/…` for the single-package, no-Docker, no-CircleCI reduction |
+| `.claude/update.sh` | `acme/.claude/update.sh` (the frame); `acme-control-panel/.claude/update.sh` for a Vercel-deployed app's tool block |
 | tsdown, `auto`, OIDC workflow, `publishConfig` | see [publishing.md](publishing.md) |
 
 ## pnpm 12 + workspace + supply-chain cooldown + allow-builds
@@ -41,7 +42,7 @@ npm-published). `~/projects/gltfjsx` is the single-package + published + tsdown 
 **Met when** `PACKAGE_MANAGER=pnpm`, `PACKAGE_MANAGER_PIN` is `pnpm@12.*`, `HAS_PNPM_WORKSPACE=true`, and
 `HAS_COOLDOWN=true`.
 
-**Source** — `basefund/pnpm-workspace.yaml` (monorepo: `registries`, `publicHoistPattern`, `overrides`,
+**Source** — `acme/pnpm-workspace.yaml` (monorepo: `registries`, `publicHoistPattern`, `overrides`,
 `blockExoticSubdeps`) or `gltfjsx/pnpm-workspace.yaml` (single-package: just `minimumReleaseAge`,
 `minimumReleaseAgeExclude`, `allowBuilds`). Match the target's shape (`IS_MONOREPO`).
 
@@ -55,7 +56,7 @@ npm-published). `~/projects/gltfjsx` is the single-package + published + tsdown 
 - Create `pnpm-workspace.yaml` adapted from the source: `minimumReleaseAge: 10080` (7 days),
   `minimumReleaseAgeExclude: ['@alienfast/*']`, and an `allowBuilds:` name→boolean map (pnpm 11 replaced
   pnpm 10's `onlyBuiltDependencies` list). Seed `allowBuilds` with the obvious native builders the target
-  actually has (`sharp`, `esbuild`, …) — do **not** copy basefund's full list blindly.
+  actually has (`sharp`, `esbuild`, …) — do **not** copy acme's full list blindly.
 - Run `pnpm install`, then add only what pnpm reports as "ignored build scripts" via `pnpm approve-builds`.
 
 ### Gotchas
@@ -71,7 +72,7 @@ npm-published). `~/projects/gltfjsx` is the single-package + published + tsdown 
   pnpm-11 `node_modules` is reused without a purge. `ncu -u` bumps the pin and strips the `+sha512` suffix —
   restore it (`corepack use pnpm@<v>`), or a `corepack enable pnpm` image build loses its only integrity check.
 - Registry sub-branch: if `ALIENFAST_REGISTRY=github`, the target consumes `@alienfast/*` from GitHub
-  Packages — mirror basefund's `registries: { '@alienfast': https://npm.pkg.github.com/ }` and inject the
+  Packages — mirror acme's `registries: { '@alienfast': https://npm.pkg.github.com/ }` and inject the
   token at install time (Docker `pnpm_config_//…` env, CI `pnpm config set` from `$GITHUB_TOKEN`, dev user
   `~/.npmrc`). Move the scope→registry mapping out of the project's existing `.npmrc` (or the `.yarnrc.yml`
   `npmScopes` block) into `pnpm-workspace.yaml registries:`, then **delete the committed `.npmrc`** — the
@@ -86,7 +87,7 @@ npm-published). `~/projects/gltfjsx` is the single-package + published + tsdown 
 
 **Met when** `HAS_BIOME=true` and `HAS_ESLINT=false` and `HAS_PRETTIER=false` and `HAS_LINT_STAGED=false`.
 
-**Source** — `basefund/biome.jsonc` (monorepo, `overrides`) or `gltfjsx/biome.jsonc` (single-package, `vcs` block).
+**Source** — `acme/biome.jsonc` (monorepo, `overrides`) or `gltfjsx/biome.jsonc` (single-package, `vcs` block).
 
 ### Apply
 
@@ -107,7 +108,7 @@ npm-published). `~/projects/gltfjsx` is the single-package + published + tsdown 
 - **Fix the findings Biome surfaces — do not blanket-disable.** Disable a rule only when it conflicts with an
   intentional codebase pattern, each with a one-line documented reason (e.g. `noStaticOnlyClass` for
   curry-driven utility classes; `noExcessiveNestedTestSuites` for intentionally nested suites — both real in
-  `gltfjsx/biome.jsonc`; `noLeakedRender` / `noDefaultExport` overrides in `basefund/biome.jsonc`).
+  `gltfjsx/biome.jsonc`; `noLeakedRender` / `noDefaultExport` overrides in `acme/biome.jsonc`).
 - `biome check --write` mutates files in place (formatting, import organization, key sorting are already
   done on disk). Re-read before hand-editing; only fix what the re-read still flags.
 
@@ -116,7 +117,7 @@ npm-published). `~/projects/gltfjsx` is the single-package + published + tsdown 
 **Met when** `HAS_CHECK_SUITE=true`, `HAS_NPM_RUN_ALL=true`, `HAS_MADGE=true`, `HAS_MADGERC=true` (the clone gate's own
 lane is the next section).
 
-**Source** — `basefund/package.json` (turbo-based `check-types`/`test`) or `gltfjsx/package.json` (single:
+**Source** — `acme/package.json` (turbo-based `check-types`/`test`) or `gltfjsx/package.json` (single:
 `tsc --noEmit`, `vitest run`); `.madgerc` from `gltfjsx/.madgerc`.
 
 ### Apply
@@ -145,7 +146,7 @@ to the target (`./src` single-package; `./apps/*/src ./packages/*/src …` monor
   exports, so `check-circular` dies with `TypeError: Cannot read properties of undefined (reading 'readFile')`. Dropping the flag
   is safe only when the target has no `compilerOptions.paths`: otherwise every aliased import is silently skipped and madge still
   prints "No circular dependency found!". With `paths`, pass them as a `tsConfig` **object** through madge's JS API (which never
-  calls `ts.sys`) and fail on unresolved imports — basefund-control-panel's `scripts/check-circular.mjs` is a worked example.
+  calls `ts.sys`) and fail on unresolved imports — acme-control-panel's `scripts/check-circular.mjs` is a worked example.
 - Do not add a separate `build:ide` tsc script — point `.vscode/tasks.json` at the `check-types` script instead.
 - `BUNDLER` is a root-level signal; in a monorepo each publishable package decides tsdown vs not on its own.
 
@@ -153,7 +154,7 @@ to the target (`./src` single-package; `./apps/*/src ./packages/*/src …` monor
 
 **Met when** `HAS_JSCPD=true`, `HAS_JSCPD_BASELINE=true`, `HAS_CHECK_CLONES=true` and `HAS_JSCPD_MERGE_DRIVER=true`.
 
-**Source** — `basefund/.jscpd.json`, `basefund/.claude/rules/check-clones.mjs`, `basefund/tools/scripts/merge-jscpd-baseline.mjs`,
+**Source** — `acme/.jscpd.json`, `acme/.claude/rules/check-clones.mjs`, `acme/tools/scripts/merge-jscpd-baseline.mjs`,
 `nodeRuntime.ts`, `merge-jscpd-baseline.test.ts`, `check-clones-base.test.ts`, the `.gitattributes` line and the `prepare`
 registration; `bfp-control-panel` holds the same files adapted to a target with no CI runner and no Ruby, plus the
 `tools/scripts/vitest.config.ts` a repo without a root vitest config needs. The lane's docblock is the full contract — the
@@ -162,12 +163,12 @@ fingerprint baseline, the re-pairing filter, the accepted false greens — and i
 ### Apply
 
 - Add `jscpd` and `execa` (the tests spawn `git` and `node` through it) to the root devDependencies, caret ranges. Copy
-  `.jscpd.json` and adapt it: `format`/`formatsExts` to the target's languages (basefund scans TS and Ruby; a TS-only
+  `.jscpd.json` and adapt it: `format`/`formatsExts` to the target's languages (acme scans TS and Ruby; a TS-only
   target drops `ruby` and the `formatsExts` entry), `pattern` to its source roots, `ignore` to its build outputs — keep
   `.claude/worktrees/**` and `tmp/**`, `minLines: 10` and the import-line `ignorePattern`.
 - Copy `check-clones.mjs` to `.claude/rules/check-clones.mjs` — the same path, because the merge driver's conflict message,
   the rule prose and the script's own `UPDATE_COMMAND` all spell it. Adapt the base resolution to the target's CI:
-  basefund resolves CircleCI (the open PR's target through GitHub, else `CHECK_CLONES_BASE_REVISION`); a target with no
+  acme resolves CircleCI (the open PR's target through GitHub, else `CHECK_CLONES_BASE_REVISION`); a target with no
   CI runner keeps only the local resolution (`start.source-branch`, else the default branch) and deletes
   `lookupPrTarget`, `resolvePreviousBuild`, `resolveCiBase` and their three constants, as bfp-control-panel did; a GitHub
   Actions target would read `GITHUB_BASE_REF` and has no worked example yet. Rewrite the docblock's environment list and
@@ -176,15 +177,15 @@ fingerprint baseline, the re-pairing filter, the accepted false greens — and i
   self-test copies the real `.jscpd.json`, so a planted copy in an unscanned format is never reported and the self-test
   fails.
 - Copy the merge driver, `nodeRuntime.ts` and the two tests into `tools/scripts/`. Adapt the merge test's `prepare`
-  assertion to whatever ends the target's `prepare` (basefund: `husky`; bfp: `tools/stack-slot ensure`) and its expected
-  driver list (basefund registers two drivers). Drop the base test's CI `describe` blocks with the CI code, and
+  assertion to whatever ends the target's `prepare` (acme: `husky`; bfp: `tools/stack-slot ensure`) and its expected
+  driver list (acme registers two drivers). Drop the base test's CI `describe` blocks with the CI code, and
   rewrite its "green on the target's own build" arm as a local one (on the merged tree nothing is changed against the
   base, so the re-pairing is accepted). Wire the tests in: a `projects` entry on the root vitest config where one exists
-  (basefund), else `tools/scripts/vitest.config.ts` with `root` set to its own directory and a `test-tools` script
+  (acme), else `tools/scripts/vitest.config.ts` with `root` set to its own directory and a `test-tools` script
   passing `--config` (bfp); `tools/` is not a workspace, so the turbo `test` task never reaches it.
 - `.gitattributes`: `/.jscpd-baseline.json merge=jscpd-baseline`. `prepare`: prepend the two
   `git config --replace-all merge.jscpd-baseline.{name,driver} … || true;` registrations, unchained, ahead of whatever
-  else runs there (copy the driver command verbatim from basefund's `prepare`: it falls back to `git merge-file` when the
+  else runs there (copy the driver command verbatim from acme's `prepare`: it falls back to `git merge-file` when the
   script is missing). `.gitignore`: `/.merge_file_*` and `/.jscpd-baseline.json.staged-*`. Biome: exclude
   `.jscpd-baseline.json` from `files.includes`, with the one-line reason (the tests compare it byte for byte).
 - Then, in this order: `pnpm install` (registers the driver, installs the platform binary), `biome check --write`,
@@ -206,17 +207,17 @@ fingerprint baseline, the re-pairing filter, the accepted false greens — and i
 - `--update` after `biome check --write`, always: fingerprints are over the tokens as written, and a clone red that appears
   only on a second `pnpm check` is Biome, running beside the lane, having formatted a copy into a match.
 - The lane runs inside `check` where the developer's machine is the whole gate; a target with CI also runs
-  `--self-test && node .claude/rules/check-clones.mjs` as its own fail-fast CI step (basefund's shape), since `pnpm check`
+  `--self-test && node .claude/rules/check-clones.mjs` as its own fail-fast CI step (acme's shape), since `pnpm check`
   is never invoked as a whole in CI.
 - A worktree entered by hand or by `EnterWorktree` records no `start.source-branch`, so the lane judges against the
   default branch; the output names the base either way (`judged against default branch main`).
 - **Keep `tools/` out of the app tsconfig.** Neither source repo type-checks `tools/scripts` (their root includes stop at
   `apps/*/src`); a single-package target whose tsconfig includes `**/*.ts` pulls the two suites into the app program, and
-  `next build` type-checks that same program, so a red here breaks the deploy. Measured on basefund-control-panel: Next's
+  `next build` type-checks that same program, so a red here breaks the deploy. Measured on acme-control-panel: Next's
   global types make `ProcessEnv.NODE_ENV` required, so the tests' `Record<string, string>` env fails against the JS lane's
   parameter inferred from its `process.env` default, and the lane's inferred result unions never narrow. Add `tools` to the
   root `exclude` and let vitest transpile the suites, as upstream does; the self-test's fixture paths must also sit under
-  the target's `.jscpd.json` `pattern` roots (basefund's `apps/…`, `packages/plant/…` → the target's `src/…`, `tools/…`,
+  the target's `.jscpd.json` `pattern` roots (acme's `apps/…`, `packages/plant/…` → the target's `src/…`, `tools/…`,
   template literals included), or the self-test scans nothing and fails.
 - **The default-branch order follows how the target pushes.** Upstream's `resolveLocalBase` asks `origin/HEAD` before the
   local `main`, which is right where `main` is pushed promptly. A repo that pushes `main` lazily (bfp-control-panel) must
@@ -229,8 +230,8 @@ fingerprint baseline, the re-pairing filter, the accepted false greens — and i
 
 **Met when** `HAS_RENOVATE_CONFIG=true` and `HAS_RENOVATE_WORKFLOW=true`.
 
-**Source** — `basefund/renovate.json` and `basefund/.github/workflows/renovate.yml`. One org-owned GitHub App
-(`basefund-renovate`) drives every repo it is installed on, and the job is self-hosted on GitHub Actions; the Mend-hosted app
+**Source** — `acme/renovate.json` and `acme/.github/workflows/renovate.yml`. One org-owned GitHub App
+(`acme-renovate`) drives every repo it is installed on, and the job is self-hosted on GitHub Actions; the Mend-hosted app
 is not used.
 
 ### Apply
@@ -242,17 +243,17 @@ is not used.
   cooldown, replacements off, the Wednesday schedule and Chicago timezone, `dependencyDashboard: { enabled: false }` (Renovate 45's
   `renovate-config-validator --strict` rejects the bare `false` as needing migration).
 - Drop what the target has no manager for: every `customManagers` entry (CircleCI marker pins, Dockerfile Alpine bases,
-  Pulumi image pins) and every `packageRules` hold that is basefund's own (graphql, redis, mysql, the bundler pin rule, the
+  Pulumi image pins) and every `packageRules` hold that is acme's own (graphql, redis, mysql, the bundler pin rule, the
   dockerfile digest rules, traefik and cert-manager). Mirror the target's `.ncurc.cjs` `reject` entries as `allowedVersions`
   rules, each with a description naming what has to move before it lifts; `reject: []` means none. A runtime the target
   pins outside `package.json` (a Vercel project's Node setting, `node-version:` in workflows) keeps the `node` hold with
   the real reason.
-- Copy the workflow, keeping: the SHA-pinned actions as they are (basefund's Renovate bumps them, so re-pin per
+- Copy the workflow, keeping: the SHA-pinned actions as they are (acme's Renovate bumps them, so re-pin per
   `~/.claude/standards/github-actions.md` only on a hand bump), the `renovate-version` pin, the cron, the
   `pull_request_target` rebase-checkbox trigger, `permissions: {}`, the App-token step with its full `permission-*` list (the
   App's grants; a permission the App lacks fails token creation), the repository-cache steps, `RENOVATE_ONBOARDING: 'false'`
   and `RENOVATE_EXIT_CODE_FOR_ERRORS: 'true'`. Drop the Docker Hub host rule and `RENOVATE_DOCKER_MAX_PAGES` on a target that
-  builds no images. Point the `notify` job at the target's existing failure-alert channel and secrets: basefund posts through
+  builds no images. Point the `notify` job at the target's existing failure-alert channel and secrets: acme posts through
   `slackapi/slack-github-action`; a repo whose other workflows `curl` `chat.postMessage` with `SLACK_BOT_TOKEN` keeps that
   shape and checks Slack's `ok`, since a 200 with `ok: false` is how a bad token or channel answers.
 
@@ -260,9 +261,9 @@ is not used.
 
 - The skill writes the two files; the run needs four things in GitHub that an unattended session is refused (measured
   2026-10-29: the auto-mode classifier denied `gh variable set`, `gh label create` and the installation `PUT`), so they are
-  follow-ups unless the user approves them live: the `basefund-renovate` App added to the repo (org settings → GitHub Apps →
+  follow-ups unless the user approves them live: the `acme-renovate` App added to the repo (org settings → GitHub Apps →
   the installation's repository list; it is `repository_selection: selected`), the `RENOVATE_APP_CLIENT_ID` repository
-  variable (the same value as basefund's, `gh variable list -R alienfast/basefund`), the `RENOVATE_APP_PRIVATE_KEY` secret
+  variable (the same value as acme's, `gh variable list -R alienfast/acme`), the `RENOVATE_APP_PRIVATE_KEY` secret
   (the App's private key, never readable back; generate a new one on the App's settings page if nobody holds the PEM), and
   the `security` label. Verify with a `workflow_dispatch` run at `dry_run: lookup` before the first scheduled run.
 - `minimumReleaseAge` here and in `pnpm-workspace.yaml` must stay equal, or Renovate opens PRs pnpm refuses
@@ -280,8 +281,8 @@ is not used.
 **Met when** `HAS_PROJECT_UPDATE_SH=true`, `UPDATE_SH_RUNS_GLOBAL=true`, `UPDATE_SH_LINTS=true` and
 `UPDATE_SH_PULLS_CLAUDE=false`.
 
-**Source** — `basefund/.claude/update.sh` (the frame; its Sentry and gcloud blocks are its own).
-`basefund-control-panel/.claude/update.sh` holds the Vercel CLI and Application Default Credentials blocks for a
+**Source** — `acme/.claude/update.sh` (the frame; its Sentry and gcloud blocks are its own).
+`acme-control-panel/.claude/update.sh` holds the Vercel CLI and Application Default Credentials blocks for a
 Vercel-deployed app on Cloud SQL. `bfp-control-panel`'s copy still carries the older `~/.claude` pull and links with
 `--team`, which Vercel CLI 65 deprecates for `--scope`: take its Vercel block, not its frame or that flag.
 
@@ -306,13 +307,13 @@ slow or interactive:
   worktree's.
 - `#!/bin/bash` and bash-3.2-clean (`~/.claude/rules/bash.md`): macOS runs it on `/bin/bash`.
 - A `SessionStart` hook in `.claude/settings.json` that runs it (`./.claude/update.sh 2>&1 || true`) is the target's own
-  choice, not part of the house shape; basefund has none.
+  choice, not part of the house shape; acme has none.
 
 ## Markdown lint
 
 **Met when** `HAS_MARKDOWNLINT=true`.
 
-**Source** — `basefund/.markdownlint-cli2.jsonc` (or `gltfjsx` for the badge case).
+**Source** — `acme/.markdownlint-cli2.jsonc` (or `gltfjsx` for the badge case).
 
 ### Apply
 
@@ -324,21 +325,21 @@ first H1 (gltfjsx's case).
 
 **Met when** `HAS_NCURC=true`.
 
-**Source** — `basefund/.ncurc.cjs` (`workspaces: true`) or `gltfjsx/.ncurc.cjs` (single).
+**Source** — `acme/.ncurc.cjs` (`workspaces: true`) or `gltfjsx/.ncurc.cjs` (single).
 
 ### Apply
 
 Add `.ncurc.cjs` with `packageFile: './package.json'`, `packageManager: 'pnpm'`, `root: true` and, for a monorepo,
 `workspaces: true` — and **no `cooldown`**: ncu ≥ 22 inherits `minimumReleaseAge` and `minimumReleaseAgeExclude` from
 `pnpm-workspace.yaml` when the rc sets none (it prints `Using minimumReleaseAge from pnpm-workspace.yaml`), and a
-hand-written `cooldown` overrides that inheritance and drifts from the install gate. Basefund's live file carries the
+hand-written `cooldown` overrides that inheritance and drifts from the install gate. Acme's live file carries the
 one-line reason as a comment, plus per-package `reject` entries that are its own; copy the shape, not the rejects.
 
 ## .vscode
 
 **Met when** `HAS_VSCODE=true` and `VSCODE_TASKS_CHECK_TYPES=true` and `HAS_BUILD_IDE_SCRIPT=false`.
 
-**Source** — `gltfjsx/.vscode/` (cleanest single-package) or `basefund/.vscode/` (monorepo problem matchers).
+**Source** — `gltfjsx/.vscode/` (cleanest single-package) or `acme/.vscode/` (monorepo problem matchers).
 
 ### Apply
 

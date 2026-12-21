@@ -18,7 +18,7 @@
 #   wt-bundle.sh [--env KEY=VALUE]... <dir> <bundle-exec args...>
 #
 #   wt-bundle.sh --env DB_PORT=4106 --env RAILS_ENV=development "$WT/apps/api" rake db:migrate
-#   wt-bundle.sh --env DB_PORT=4106 --env DB_NAME=basefund_w0 --env RAILS_ENV=test "$WT/apps/api" \
+#   wt-bundle.sh --env DB_PORT=4106 --env DB_NAME=acme_w0 --env RAILS_ENV=test "$WT/apps/api" \
 #     rails runner 'ActiveRecord::Base.connection_pool.migration_context.migrate'
 #
 # Exits with the command's own status. --env is repeatable and applied only to the child process.

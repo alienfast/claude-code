@@ -38,12 +38,12 @@ NUDGE='{"type":"user","isSidechain":false,"isMeta":true,"message":{"role":"user"
 # A sidechain (subagent) wakeup must not clear the parent loop.
 WAKE_SIDECHAIN='{"type":"assistant","isSidechain":true,"message":{"role":"assistant","content":[{"type":"tool_use","id":"t4","name":"ScheduleWakeup","input":{"delaySeconds":600}}]}}'
 # What a wakeup armed with prompt "/auto" (rather than "/loop /auto") actually delivers — verbatim
-# shape from basefund session 7ac57ff0, 2026-08-08T09:18:01Z. No /loop block, and no origin.kind.
+# shape from acme session 7ac57ff0, 2026-08-08T09:18:01Z. No /loop block, and no origin.kind.
 AUTO_BARE='{"type":"user","isSidechain":false,"message":{"role":"user","content":"<command-message>auto</command-message>\n<command-name>/auto</command-name>"}}'
 # The same block typed by a human: a one-shot targeted run, which correctly arms nothing.
 AUTO_HUMAN='{"type":"user","isSidechain":false,"origin":{"kind":"human"},"message":{"role":"user","content":"<command-message>auto</command-message>\n<command-name>/auto</command-name>\n<command-args>BF-123</command-args>"}}'
 # A completed turn: the summary the harness writes AFTER a turn's Stop hooks have run and allowed the
-# stop. Shape from basefund session 6a77c517, 2026-08-29T04:37:44Z.
+# stop. Shape from acme session 6a77c517, 2026-08-29T04:37:44Z.
 STOPSUM='{"type":"system","subtype":"stop_hook_summary","isSidechain":false,"preventedContinuation":false,"hookCount":3}'
 # A BLOCKED stop: the hooks prevented continuation, so the turn did NOT end.
 STOPSUM_BLOCKED='{"type":"system","subtype":"stop_hook_summary","isSidechain":false,"preventedContinuation":true,"hookCount":3}'

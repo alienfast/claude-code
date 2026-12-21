@@ -133,7 +133,7 @@ CLASSIFIER_UNAVAILABLE = re.compile(r"\A(?:<tool_use_error>)?[^\n]*?cannot deter
 # Linear's own rate-limit answer as linear-cli relays it: the JSON envelope's `"code":"RATELIMITED"` (-o json, on
 # stderr) or table mode's `Rate limit exceeded. Only N requests are allowed per 1 hour`. Quoted prose about rate
 # limits — skill text, a CI config, Ruby's RateLimitException — matches neither, which a 2026-10-16 census needed:
-# 233 results mentioned "rate limit" across three days of basefund transcripts and one of them was Linear.
+# 233 results mentioned "rate limit" across three days of acme transcripts and one of them was Linear.
 LINEAR_RATELIMITED = re.compile(r'"RATELIMITED"|Rate limit exceeded\. Only \d+ requests are allowed')
 # The merge path's Ready-For-Release call, at a command position (start, or after ; & | ( ) — a quoted mention
 # inside a grep or a comment body does not count. The path prefix is optional and whatever the session typed.
@@ -164,7 +164,7 @@ HEADROOM_PROBE_JSON = re.compile(r"\"pick_ok\":\s*(true|false).*?\"source\":\s*\
 HEADROOM_PROBE_LEGACY = re.compile(r"^(THROTTLE|PICK-OK)\s+trailing-5h=\d+\s+ceiling=\d+\((\w+)\)", re.M)
 SHIPPED_TAG = re.compile(r"\b(SHIPPED-MERGE|SHIPPED-PR|RELEASED|DEFERRED-MERGE):\s*([A-Z]+-\d+)")
 # /auto Step 4's iteration line, `AUTO-CONTINUE: <ID> shipped (<inherited tag>). …` — the only witness a queued ship is sure to leave:
-# the drainer, not the session, makes its mark-ready call, and the bare tag drifts. On the 2026-10-11 basefund fleet BF-1484, BF-1542
+# the drainer, not the session, makes its mark-ready call, and the bare tag drifts. On the 2026-10-11 acme fleet BF-1484, BF-1542
 # and BF-1599 left nothing else. Line-anchored for TERMINAL_TAG's reason.
 AUTO_CONTINUE_SHIP = re.compile(
     r"^[ \t]*AUTO-CONTINUE:\s*([A-Z]+-\d+) shipped \((?:SHIPPED-MERGE|SHIPPED-PR|RELEASED|DEFERRED-MERGE)\)", re.M)
@@ -204,7 +204,7 @@ OUTCOME_LINE = re.compile(
 # WHICH allowance actually cut a run off, read from the harness message rather than inferred from the
 # stall's shape. There are three distinct limits and they carry different sizing levers, so guessing
 # routes the whole retro at the wrong one: `weekly` caps total session-hours (lever: duration), while
-# the 5h burst caps concurrency (lever: n). Measured on the 2026-08-08 basefund fleet, whose sessions
+# the 5h burst caps concurrency (lever: n). Measured on the 2026-08-08 acme fleet, whose sessions
 # all printed "You have hit your weekly limit - resets Aug 11 at 5pm": a retro that assumed the 5h burst
 # compared that cutoff against 2026-08-07's *session*-limit event and found their trailing-5h
 # total-billable volumes agreed to 0.08% — a coincidence between two different limits that read exactly
@@ -1064,7 +1064,7 @@ def all_silences(agg, min_s=1800):
     ALL of them, not the longest: an allowance that refills on a fixed period cuts a long fleet off
     once per period, and reporting only the worst hides every other cutoff — including the ones whose
     recovery WORKED, which are precisely the control that says whether the bad one was avoidable.
-    Measured on the 2026-08-14 basefund fleet: cutoffs at 04:48 and 10:05 UTC (5h-spaced resets), and
+    Measured on the 2026-08-14 acme fleet: cutoffs at 04:48 and 10:05 UTC (5h-spaced resets), and
     a longest-only detector saw only the second. The first was the informative one — all three sessions
     had a wakeup pending and resumed 1-8 min after reset, against 2h29m for the two that did not.
     """
@@ -1121,14 +1121,14 @@ def trailing_at(token_events, cache_events, at, window_h=5):
     """Output / cache-read / total-billable credited in the `window_h` hours ENDING at `at` (datetime).
 
     The peak window and the CUTOFF window are different windows, and only the second bounds the
-    allowance. Measured on the 2026-08-08 basefund fleet: the output peak sat in 03:20-08:20 UTC while
+    allowance. Measured on the 2026-08-08 acme fleet: the output peak sat in 03:20-08:20 UTC while
     the cutoff landed at 09:23, so the peak reported a burn the limit had already tolerated an hour
     earlier.
 
     COMPARE ONLY CUTOFFS OF THE SAME `limit_kind`, and check that field before reading anything into
     these numbers. A 5h window is the wrong instrument for a weekly cutoff, and the resulting
     coincidences are convincing: this function was first written after observing that trailing-5h
-    total-billable agreed to 0.08% across the 2026-08-06 and 2026-08-08 basefund cutoffs (1,548,673,552
+    total-billable agreed to 0.08% across the 2026-08-06 and 2026-08-08 acme cutoffs (1,548,673,552
     against 1,547,413,211) where output differed 23% (1,597,508 against 1,301,178) — which looked like
     the meter had finally been identified. It was not. The transcripts name two DIFFERENT limits:
     2026-08-08 was `weekly`, and the 2026-08-07 04:47 UTC event compared against it was a per-`session`
@@ -1193,7 +1193,7 @@ def quota_stalls(sessions, cluster_s=120, min_silence_s=1800):
         the unrecovered test rejects them and the stall vanishes from the report.
 
     The recovered shape is the common one, because a retro runs after the fleet has wound down — by
-    which point a stall has usually resolved itself. Measured on the 2026-08-06 basefund fleet: three
+    which point a stall has usually resolved itself. Measured on the 2026-08-06 acme fleet: three
     of four sessions stopped within 3 minutes of each other, resumed within 60 seconds of each other
     10.7h later, and drained cleanly; the unrecovered-only detector reported no stall at all while
     47% of the fleet's capacity had been lost.
@@ -1202,7 +1202,7 @@ def quota_stalls(sessions, cluster_s=120, min_silence_s=1800):
     loose one alone finds nothing. Going quiet is not synchronized: a session keeps emitting rows
     until its own last in-flight delegate drains, so onset records when that session ran out of work
     to finish, not when the allowance bound. Resuming IS synchronized — the allowance frees at one
-    wall-clock moment for the whole account. Measured on the 2026-08-08 basefund fleet, where all
+    wall-clock moment for the whole account. Measured on the 2026-08-08 acme fleet, where all
     three sessions stalled: onset spread 56.2 min (consecutive deltas 3013s and 359s, so a
     120s onset-only rule grouped nothing and the run reported no stall while 26.1 session-hours were
     dead), against a resume spread of 2.1 min (deltas 19s and 107s, which groups cleanly). The
@@ -1231,7 +1231,7 @@ def quota_stalls(sessions, cluster_s=120, min_silence_s=1800):
         # A silence that STARTS at a deliberate loop end is not a stall — an ended loop has no wakeup
         # pending, so going quiet is the contract, not a fault. Without this, such a session joins the
         # group on its resume time and its whole quiet stretch is billed as lost capacity. Measured on
-        # the 2026-08-08 basefund fleet: ed644317 read the deadline with 18 minutes left, judged it too
+        # the 2026-08-08 acme fleet: ed644317 read the deadline with 18 minutes left, judged it too
         # little to ship an issue averaging 1.5-2.5h, emitted AUTO-HALTED and called
         # ScheduleWakeup(stop: true) — textbook wind-down — and its 9.3h of correct silence inflated the
         # group's lost total from 16.8 to 26.1 session-hours, making exemplary judgement look like a
@@ -1665,7 +1665,7 @@ def headroom_verdict(sessions, fleet_rl):
     of its five hours when the reading was taken, and every session on that account's meter in the block spent into it — this
     fleet's active at the instant, plus any other session (another project's fleet, an interactive one) whose history read the
     same account in the same block before it — so the reading over those session-hours is the burn per session-hour, and a
-    whole block fits 100 / (5 x that). Measured 2026-10-20: a 95% reading 2.4h into a block, with a 5-session basefund fleet
+    whole block fits 100 / (5 x that). Measured 2026-10-20: a 95% reading 2.4h into a block, with a 5-session acme fleet
     on the same account, read as "4 sessions, exactly at capacity" when 9 were spending and the block was half run.
     None without a non-zero reading."""
     pk = (fleet_rl or {}).get("peaks", {}).get("five_hour")
@@ -1858,7 +1858,7 @@ def developer_lanes(sessions):
 
     The by-model token table cannot answer "what tier implements": /quality-review pins fix batches
     to sonnet-tier developer agents, so developer/sonnet dominates that table no matter what wrote
-    the initial implementation. Measured on the 2026-08-09 basefund fleet, whose retro read that
+    the initial implementation. Measured on the 2026-08-09 acme fleet, whose retro read that
     table as "72% of developer output ran on sonnet": 86% of the developer/sonnet row was fix
     batches, and 14 of 23 issues were implemented at the opus agent default — the impl-heavy origin
     mix sat on issues already implemented at the top tier, and the flag table routed it at developer

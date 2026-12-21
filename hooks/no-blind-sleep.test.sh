@@ -9,7 +9,7 @@
 # sail straight through the first version of this guard.
 #
 # The ALLOW half matters as much as the BLOCK half. Marker polling is the SANCTIONED way to wait on
-# a detached rspec run (basefund CLAUDE.md), and a guard that blocks it would push agents back toward
+# a detached rspec run (acme CLAUDE.md), and a guard that blocks it would push agents back toward
 # foreground runs that get SIGKILLed mid-suite. Every ALLOW case here is a pattern that must survive.
 #
 # GROW THIS SUITE, NEVER PRUNE IT — same contract as its hook siblings.

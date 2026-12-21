@@ -1,7 +1,7 @@
 # Publishing: tsdown + auto + OIDC trusted publishing
 
 Read this only when the target is published to npm (`IS_PUBLISHED=true`). It covers the bundler (tsdown) and
-the release path (`auto` + OIDC token-less trusted publishing + up-to-date GitHub Actions). basefund is not
+the release path (`auto` + OIDC token-less trusted publishing + up-to-date GitHub Actions). Acme is not
 published, so the canonical sources here are `~/projects/gltfjsx` and `~/projects/vite-plugin-i18next-loader`
 — read them live and adapt.
 

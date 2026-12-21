@@ -45,7 +45,7 @@
 # The state-file join derives the runKey from the sessionId's first segment (auto-state-<prefix>.json),
 # with the legacy `.id` and full-uuid forms kept as fallbacks.
 #
-# TWO READS THAT LIE, both measured 2026-08-29 on basefund session 6a77c517 (dead 7.3h of a 12h budget,
+# TWO READS THAT LIE, both measured 2026-08-29 on acme session 6a77c517 (dead 7.3h of a 12h budget,
 # reported "1 in scope, 0 flagged" the whole time):
 #   - Silence is NOT the transcript mtime. The harness keeps rewriting untimestamped bookkeeping records
 #     (last-prompt, cost-state) at the tail of a finished session, so mtime tracks the harness — 12:59:51Z

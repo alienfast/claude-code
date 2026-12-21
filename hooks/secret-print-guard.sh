@@ -2,7 +2,7 @@
 # Claude PreToolUse(Bash|Read) hook: refuse a command that prints a machine's secrets into the transcript.
 #
 # WHY: a tool result is written to the transcript and sent to the model, so a secret printed once has to be rotated. On the
-# 2026-12-15 basefund fleet six of nine sessions printed live credentials while debugging something else, in three shapes:
+# 2026-12-15 acme fleet six of nine sessions printed live credentials while debugging something else, in three shapes:
 #   - reading `.env.local` unmasked, to find the line that broke a script;
 #   - `bash -x` on a script that sources `.env.local`, which echoes every assignment with its value;
 #   - `pgrep -fl rspec`, to see whether a suite was running. RVM starts gem executables through a wrapper that rewrites the

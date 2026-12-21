@@ -170,7 +170,7 @@ if [[ "$SCAN" =~ (^|[[:space:]\;\&\|])rm[[:space:]]([^\;\&\|${NL}]*[[:blank:]])?
 fi
 # cp/mv fire only on a /tmp DESTINATION — the path must be the LAST argument (blanks, then a statement terminator,
 # a newline, or end of scan). A /tmp SOURCE is a read, and repo conventions legitimately keep shared artifacts there
-# (basefund's apps/api/local defaults its prod dump to /tmp/db_dump.sql), so blocking `cp /tmp/db_dump.sql tmp/x.sql`
+# (acme's apps/api/local defaults its prod dump to /tmp/db_dump.sql), so blocking `cp /tmp/db_dump.sql tmp/x.sql`
 # denied legitimate work with no actionable retry — its write target was already tmp/. The ${NL} in the terminator
 # class is load-bearing: bash compiles the ERE without REG_NEWLINE, so `$` matches only the end of the WHOLE scan and
 # a destination on any non-final line of a multi-line command would slip through. Two accepted false negatives, per

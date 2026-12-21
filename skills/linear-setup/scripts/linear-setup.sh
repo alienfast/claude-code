@@ -7,7 +7,7 @@
 #   linear-setup.sh apply  --team KEY [--profile P] [--model FILE] [--dry-run]
 #   linear-setup.sh rename --team KEY [--profile P] <FROM> <TO>           rename one workflow state (e.g. Todo → Planned)
 #
-# The model (default: ../assets/model.json, exported from basefund/BF) is portable: the source team's id is stored as
+# The model (default: ../assets/model.json, exported from the model team) is portable: the source team's id is stored as
 # ${TEAM_ID} and its name as ${TEAM_NAME}; both are substituted for the target team at check/apply time. Views whose
 # filters reference any OTHER workspace-specific id (assignees, projects, other teams) are skipped at export because
 # nothing could translate them. Every model view is applied as a WORKSPACE-level shared view (a team-scoped match is
@@ -99,7 +99,7 @@ gql() {
 # ids of the views the authenticated user has favorited.
 fetch_snapshot() {
   local team_json labels_json views_json favs_json
-  team_json=$(gql query 'query($key: String!) { organization { name urlKey } viewer { name email } teams(filter: { key: { eq: $key } }) { nodes { id key name triageEnabled defaultIssueState { id name } states { nodes { id name type color position description } } } } }' -v "key=\"$TEAM\"")
+  team_json=$(gql query 'query($key: String!) { organization { id name urlKey } viewer { name email } teams(filter: { key: { eq: $key } }) { nodes { id key name triageEnabled defaultIssueState { id name } states { nodes { id name type color position description } } } } }' -v "key=\"$TEAM\"")
   jq -e '.data.teams.nodes | length == 1' <<<"$team_json" >/dev/null \
     || die "team '$TEAM' not found in workspace '$(jq -r '.data.organization.urlKey' <<<"$team_json")'"
   labels_json=$(gql query 'query { issueLabels(first: 250) { nodes { id name color description isGroup team { key } parent { name } } } }')
@@ -115,11 +115,20 @@ fetch_snapshot() {
         favorites: [ $f.data.favorites.nodes[] | .customView.id // empty ] }'
 }
 
+# require_source_id <snapshot> — a model that names its source by workspace urlKey alone can never match the answering workspace,
+# so it would read as another source; refuse it instead.
+require_source_id() {
+  if jq -e '(.source | type) == "object" and (.source.organization // null) != null and (.source.organizationId // null) == null' "$MODEL" >/dev/null 2>&1; then
+    die "model $MODEL names its source workspace by urlKey (source.organization), which no longer identifies it — add source.organizationId, the id of the workspace it was exported from (this run answered for workspace $(jq -r '"\(.org.urlKey) = \(.org.id)"' <<<"$1"))"
+  fi
+}
+
 header() { # $1 snapshot
   jq -r '"linear-setup: workspace \(.org.name) (\(.org.urlKey)) · team \(.team.key) \"\(.team.name)\" · \(.team.states|length) states, \(.labels|length) labels, \(.views|length) team views · favorites for \(.viewer.email // "?")"' <<<"$1"
   if [ "$SUB" != "export" ]; then
-    jq -r --arg model "$MODEL" '"model: \($model) — exported from \(.source.organization)/\(.source.team) at \(.source.exportedAt)"' "$MODEL"
-    if jq -e --argjson s "$1" '.source.organization == $s.org.urlKey and .source.team == $s.team.key' "$MODEL" >/dev/null; then
+    require_source_id "$1"
+    jq -r --arg model "$MODEL" '"model: \($model) — exported from team \(.source.team) \"\(.source.teamName)\" at \(.source.exportedAt)"' "$MODEL"
+    if jq -e --argjson s "$1" '.source.organizationId == $s.org.id and .source.team == $s.team.key' "$MODEL" >/dev/null; then
       echo "note: this team IS the model's source — a clean check here means the model is current; drift means re-export"
     fi
   fi
@@ -241,8 +250,9 @@ cmd_export() {
   # at all becomes retired, so apply deletes it from every target. Only the source's own history can tell a view it
   # dropped from one a target team made for itself, which is why nothing else is ever deleted.
   local prev='[]'
-  if [ -f "$MODEL" ] && jq -e --arg o "$(jq -r .org.urlKey <<<"$snap")" --arg k "$(jq -r .team.key <<<"$snap")" \
-       '.source.organization == $o and .source.team == $k' "$MODEL" >/dev/null 2>&1; then
+  [ ! -f "$MODEL" ] || require_source_id "$snap"
+  if [ -f "$MODEL" ] && jq -e --arg o "$(jq -r .org.id <<<"$snap")" --arg k "$(jq -r .team.key <<<"$snap")" \
+       '.source.organizationId == $o and .source.team == $k' "$MODEL" >/dev/null 2>&1; then
     prev=$(jq -c '[.views[].name] + (.retired.views // []) | unique' "$MODEL")
   fi
   jq --arg exported_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson req_labels "$req_l" --argjson req_states "$req_s" --argjson prev "$prev" '
@@ -264,7 +274,7 @@ cmd_export() {
                             preferences: ((.organizationViewPreferences.preferences // {}) | with_entries(select(.value != null))),
                             favorite: (.id as $id | any($favs[]; . == $id))} ] | sort_by(.name)) as $views
     | {
-        source: {organization: .org.urlKey, team: .team.key, teamName: $tname, exportedAt: $exported_at},
+        source: {organizationId: .org.id, team: .team.key, teamName: $tname, exportedAt: $exported_at},
         team: {triageEnabled: .team.triageEnabled, defaultIssueState: .team.defaultIssueState.name},
         states: ([ .team.states[] | {name, type, color, position, description: (.description // null), required: is_req($req_states)} ] | sort_by(.position, .name)),
         labels: ([ .labels[] | select(.team == null) | {name, color, description: (.description // null), isGroup: (.isGroup // false), parent: (.parent.name // null), required: is_req($req_labels)} ] | sort_by(.name | lc)),

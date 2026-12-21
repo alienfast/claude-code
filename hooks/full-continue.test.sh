@@ -399,7 +399,7 @@ check offconv-close.jsonl .fire false fire
 { askill full "auto wt BF-1957"
   askill start "auto wt BF-1957"
   askill quality-review "auto BF-1957"
-  awrite "/Users/x/projects/basefund/.claude/worktrees/bf-1957/tmp/verdict-body-bf-1957.md" 'Verdict: passed-after-fixes
+  awrite "/Users/x/projects/acme/.claude/worktrees/bf-1957/tmp/verdict-body-bf-1957.md" 'Verdict: passed-after-fixes
 Cycles: 2 (initial + 1 re-review)
 Findings resolved: 8 (CRIT/impl: CreateAccessContent and EditAccessContent still hardcoded refetchQueries at stx(id:); HIGH/test: the refetchDocument threading was pinned by nothing)
 Deferred fixed in-session: 9 (get_stx_policy.rb stale alias count; ragged comment reflow across six files)

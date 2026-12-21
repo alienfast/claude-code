@@ -2,7 +2,7 @@
 name: standardize-tooling
 description: >-
   Converge a TypeScript project's dev tooling onto the house conventions — pnpm 12, Biome (no ESLint/Prettier),
-  markdownlint-cli2, madge, the jscpd clone gate, the parallel `check` suite, self-hosted Renovate (basefund's config and
+  markdownlint-cli2, madge, the jscpd clone gate, the parallel `check` suite, self-hosted Renovate (acme's config and
   workflow), the project `.claude/update.sh`, tsdown for libraries, `auto` with OIDC publishing — then gate on `pnpm check`.
   Idempotent; applies only the gaps. Use when the user says 'standardize tooling', 'migrate to pnpm/Biome/tsdown', 'apply
   house tooling conventions', 'add renovate', or asks to convert off yarn/npm + ESLint/Prettier + tsup.
@@ -26,17 +26,17 @@ A standardized project has all of:
 - **madge** circular-import check via `.madgerc` (`skipTypeImports: true`).
 - The **jscpd clone gate** — `jscpd` with the house `.jscpd.json`, a committed `.jscpd-baseline.json` of content
   fingerprints generated from the target's own tree, the `check-clones` lane (`.claude/rules/check-clones.mjs`, read
-  live from basefund and adapted to the target's CI and languages), the baseline's `merge=jscpd-baseline` driver
+  live from acme and adapted to the target's CI and languages), the baseline's `merge=jscpd-baseline` driver
   (`tools/scripts/merge-jscpd-baseline.mjs` + `.gitattributes`, registered by the root `prepare`), and their tests in a
   node-only `test-tools` vitest lane.
 - The **standardized parallel `check` suite** — a `run-p -c --aggregate-output` lane set (`npm-run-all2`) covering at
   least check-types, check-biome, check-circular, check-clones, check-markdown, test and test-tools; read the current
-  lanes live from basefund's `check-unlocked` script (its `check` is a lock wrapper around it).
+  lanes live from acme's `check-unlocked` script (its `check` is a lock wrapper around it).
 - **`.ncurc.cjs`** cooldown aligned to pnpm's 7-day window.
-- **Renovate**, self-hosted — `renovate.json` adapted from basefund's (`config:recommended`, a 7-day `minimumReleaseAge`
+- **Renovate**, self-hosted — `renovate.json` adapted from acme's (`config:recommended`, a 7-day `minimumReleaseAge`
   equal to pnpm's cooldown, `@alienfast/**` exempt, one weekly batch with majors, an immediate `security updates` batch,
   the workflow's own Renovate pin looked up on npm, replacements off, holds mirroring the target's `.ncurc.cjs` rejects)
-  and `.github/workflows/renovate.yml` running as the org's `basefund-renovate` GitHub App on the same 4-hourly cron.
+  and `.github/workflows/renovate.yml` running as the org's `acme-renovate` GitHub App on the same 4-hourly cron.
 - **`.claude/update.sh`** in the house shape — runs `~/.claude/update.sh` (which owns the `~/.claude` pull), then the
   project's own tool checks, then `lint_and_fix "pnpm check-biome && pnpm check-markdown"`; it no longer pulls `~/.claude`
   itself.
@@ -51,16 +51,20 @@ A standardized project has all of:
 The house configs evolve. **Read the current canonical config files live from the source checkouts and adapt
 them** — never reproduce config from memory or freeze a snapshot.
 
-- **`~/projects/basefund`** — primary. Monorepo, consumes the private `@alienfast` GitHub Packages registry,
+- **`~/projects/acme`** — primary. Monorepo, consumes the private `@alienfast` GitHub Packages registry,
   not npm-published. Canonical for `pnpm-workspace.yaml`, `biome.jsonc`, `.markdownlint-cli2.jsonc`,
   `.ncurc.cjs`, the `check` suite, the clone gate (`.jscpd.json`, `.claude/rules/check-clones.mjs`,
   `tools/scripts/merge-jscpd-baseline.mjs` and their tests), `renovate.json` + `.github/workflows/renovate.yml`,
   `.claude/update.sh`, and `.vscode/*`. `~/projects/bfp-control-panel` is the worked example of the clone gate adapted to
-  a target with no CI runner and TypeScript only; `~/projects/basefund-control-panel` is that adaptation plus Renovate
+  a target with no CI runner and TypeScript only; `~/projects/acme-control-panel` is that adaptation plus Renovate
   and the update script on a single-package Vercel app.
 - **`~/projects/gltfjsx`** — single-package + published + tsdown + OIDC worked example. Canonical for the
   single-package shapes, `.madgerc`, `tsdown.config.ts`, and `publishConfig`.
-- **`~/projects/vite-plugin-i18next-loader`** — the OIDC `auto` release-workflow template (basefund isn't published).
+- **`~/projects/vite-plugin-i18next-loader`** — the OIDC `auto` release-workflow template (acme isn't published).
+
+`acme`, `acme-control-panel`, the `acme-renovate` GitHub App and the `alienfast/acme` repo are stand-in names. The
+real ones are machine-local, in `~/.claude/local/stand-ins.md` (gitignored): read it first and substitute.
+Without that file, ask the user which checkouts play those roles.
 
 If a needed source checkout is absent, **stop and tell the user** — do not invent config from memory.
 
@@ -126,7 +130,7 @@ do these:
 
 - Configure the npmjs **Trusted Publisher** for the package (GitHub Actions; org/repo; workflow filename).
 - Delete now-unused `GH_TOKEN` / `NPM_TOKEN` repo secrets.
-- Wire Renovate in GitHub: add the repo to the `basefund-renovate` App installation, set the `RENOVATE_APP_CLIENT_ID`
+- Wire Renovate in GitHub: add the repo to the `acme-renovate` App installation, set the `RENOVATE_APP_CLIENT_ID`
   variable and `RENOVATE_APP_PRIVATE_KEY` secret, create the `security` label, then dispatch the workflow at
   `dry_run: lookup` ([references/converge.md](references/converge.md) § Renovate names each). An unattended session is
   refused these writes.

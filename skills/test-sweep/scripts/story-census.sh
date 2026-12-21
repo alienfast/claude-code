@@ -7,7 +7,7 @@
 # dialog's rejection arm re-run by each consumer), a helper re-declared in several *.stories.shared.tsx files, a file whose
 # exports are one matrix over a single mount, and a play-less spec file whose behavior sibling already carries the tests.
 # When a full test-storybook-exec leaves a junit report, the census also ranks story files by measured seconds. The file
-# naming (*.behavior.stories.tsx, *.stories.shared.tsx), the render-only tag, and the MATRIX name prefixes are basefund
+# naming (*.behavior.stories.tsx, *.stories.shared.tsx), the render-only tag, and the MATRIX name prefixes are acme
 # conventions, fixed here.
 #
 # USAGE

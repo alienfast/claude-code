@@ -54,7 +54,7 @@ counts it as live, each later sweep pays to keep it working, and a spec that cha
 gained a live caller moves to a home named for what it does; the rest goes. Whether the run is done is read from the
 tool's own header and the issue it ran under; where neither says, it is a question for the person who ran it. The absence
 of code callers answers nothing: an operator entry point's callers are people, so a caller grep comes back empty for a
-drift sweep, a recovery path and a finished cleanup alike. (2026-12-07, basefund BF-3601: a spec was about to move a
+drift sweep, a recovery path and a finished cleanup alike. (2026-12-07, acme BF-3601: a spec was about to move a
 finished duplicate-account worksheet tool onto a new predicate until the user said one-time tools are deleted after use;
 the deletion filing then listed as one-time two rake tasks whose own header calls them the drift-sweep and recovery path.)
 

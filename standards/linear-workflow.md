@@ -47,7 +47,7 @@ that depend on it can begin. The remaining steps (review, PR merge, automated de
 implementation dependencies. A review kick-back moves the issue out of In Review, which reinstates its blocks
 automatically.
 
-**Done is reached by the release sweep, or directly when there is no release to wait for.** basefund's
+**Done is reached by the release sweep, or directly when there is no release to wait for.** Acme's
 `linearRelease` runs after every production deploy and moves an issue from Ready For Release to Done when a commit
 **subject** in the deployed range names it, then moves an `epic` parent to Done once every child is settled; a commit
 whose subject omits the id, or a fix carried inside another issue's commit, is invisible to it (`/finish` Step 7's

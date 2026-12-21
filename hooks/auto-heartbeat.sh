@@ -62,7 +62,7 @@ decide() {
     # delivers <command-name>/auto</command-name> with NO /loop block — so the anchor stops advancing
     # while wakeups keep accumulating inside the frozen window, $wakeups is forever > 0, and this hook
     # silently disarms for the rest of the session. That is the worst failure available to a guard
-    # whose whole job is catching silence, and it is not hypothetical: measured on basefund session
+    # whose whole job is catching silence, and it is not hypothetical: measured on acme session
     # 7ac57ff0 (2026-08-08), 20 of 91 wakeups used the bare prompt, the anchor froze at 05:12 UTC, and
     # the session ended 14.3h later un-armed with the hook allowing it — the exact BF-695 shape.
     # Anchoring on either delivery makes the window advance regardless of which prompt was armed.
@@ -97,7 +97,7 @@ decide() {
         # several turns whenever delegated work is in flight: a ScheduleWakeup ends one turn, a
         # task-notification wake starts the next, and that wake SUPERSEDES the pending arm, so an
         # arm from an earlier turn is not a live heartbeat for the turn now ending. Measured on
-        # basefund session 6a77c517 (2026-08-29): the last arm ended a turn at 04:37:44Z, a
+        # acme session 6a77c517 (2026-08-29): the last arm ended a turn at 04:37:44Z, a
         # notification restarted work at 04:45:24Z, the turn ending 04:59:50Z armed nothing, the
         # pending 1500s arm never fired, and the session idled 7.3h of a 12h budget — while this
         # hook counted 11 arms from a window frozen at the iteration anchor and vouched for it.

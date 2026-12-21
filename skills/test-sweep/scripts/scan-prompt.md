@@ -32,7 +32,7 @@ The census that flagged them is a survey, not an inventory. Its outputs are in `
 
 ## Governing rules to cite
 
-Cite the rule file and section heading that licenses the disposition in `governing_rule`. The basefund defaults below are used unless a `## Project rules` section follows this prompt; then cite that section's rules instead:
+Cite the rule file and section heading that licenses the disposition in `governing_rule`. The acme defaults below are used unless a `## Project rules` section follows this prompt; then cite that section's rules instead:
 
 - `.claude/rules/api.md` § "The policy spec owns the arm matrix — a surface spec pins routing, one allow and one deny per operation" — a request or mutation spec pins one wiring case per surface, never the policy's clause matrix again.
 - `.claude/rules/api.md` § "A data migration that writes through the live model runs validations written against a later schema", the lead-in "A migration spec retires once its migration has shipped." — a spec for a migration already inside a release tag pins nothing the schema does not.

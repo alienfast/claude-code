@@ -2,7 +2,7 @@
 # Regression harness for secret-print-guard.sh. Feeds both surfaces, Bash (.tool_input.command) and Read (.tool_input.file_path),
 # with a cwd, and asserts BLOCK/ALLOW plus which refusal was printed.
 #
-# The BLOCK commands are the 2026-12-15 basefund fleet's own, worktree paths replaced by the fixture checkout: each one put a live
+# The BLOCK commands are the 2026-12-15 acme fleet's own, worktree paths replaced by the fixture checkout: each one put a live
 # value, or a whole environment, into a transcript. The ALLOW half is the same sessions' masked reads and listings, which the
 # guard must leave alone: an earlier draft read `sed -E "$mask"` and `awk '{print $2}'` as leaks. Before widening a pattern,
 # replay a fleet's commands through the hook and read every block.

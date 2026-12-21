@@ -37,7 +37,7 @@ TGT_TID="33333333-3333-3333-3333-333333333333"
 
 # ---- source fixture (the model team) ----
 cat > "$LINEAR_SHIM_FIX/src/team.json" <<JSON
-{"data":{"organization":{"name":"Basefund","urlKey":"basefund"},"viewer":{"name":"k","email":"k@basefund.com"},"teams":{"nodes":[{"id":"$SRC_TID","key":"BF","name":"Product","triageEnabled":true,
+{"data":{"organization":{"id":"org-src","name":"Initech","urlKey":"initech"},"viewer":{"name":"k","email":"k@initech.com"},"teams":{"nodes":[{"id":"$SRC_TID","key":"BF","name":"Product","triageEnabled":true,
  "defaultIssueState":{"id":"s-backlog","name":"Backlog"},"states":{"nodes":[
  {"id":"s-triage","name":"Triage","type":"triage","color":"#FC7840","position":0,"description":"Issue needs to be triaged"},
  {"id":"s-backlog","name":"Backlog","type":"backlog","color":"#bec2c8","position":0,"description":null},
@@ -86,7 +86,7 @@ JSON
 # ---- target fixture (a fresh team: Linear defaults, triage off, one label with the wrong color, one team-scoped clash,
 # one label view already present but TEAM-scoped and without display preferences, no favorites) ----
 cat > "$LINEAR_SHIM_FIX/tgt/team.json" <<JSON
-{"data":{"organization":{"name":"Acme","urlKey":"acme"},"viewer":{"name":"k","email":"k@acme.com"},"teams":{"nodes":[{"id":"$TGT_TID","key":"TT","name":"Ops","triageEnabled":false,
+{"data":{"organization":{"id":"org-tgt","name":"Acme","urlKey":"acme"},"viewer":{"name":"k","email":"k@acme.com"},"teams":{"nodes":[{"id":"$TGT_TID","key":"TT","name":"Ops","triageEnabled":false,
  "defaultIssueState":{"id":"t-todo","name":"Todo"},"states":{"nodes":[
  {"id":"t-backlog","name":"Backlog","type":"backlog","color":"#bec2c8","position":0,"description":null},
  {"id":"t-todo","name":"Todo","type":"unstarted","color":"#e2e2e2","position":1,"description":null},
@@ -116,7 +116,7 @@ cp -R "$LINEAR_SHIM_FIX/tgt" "$LINEAR_SHIM_FIX/tgt2"
 # ---- hand-written test model (independent of the live assets/model.json) ----
 MODEL="$WORK/model.json"
 cat > "$MODEL" <<'JSON'
-{"source":{"organization":"basefund","team":"BF","teamName":"Product","exportedAt":"2026-01-01T00:00:00Z"},
+{"source":{"organizationId":"org-src","team":"BF","teamName":"Product","exportedAt":"2026-01-01T00:00:00Z"},
  "team":{"triageEnabled":true,"defaultIssueState":"Backlog"},
  "states":[
   {"name":"Triage","type":"triage","color":"#FC7840","position":0,"description":"Issue needs to be triaged","required":true},
@@ -140,12 +140,18 @@ JSON
 # Previous models for export: one of the same source (BF) whose views partly left it, and one of another source.
 PREV="$WORK/prev.json"
 cat > "$PREV" <<'JSON'
-{"source":{"organization":"basefund","team":"BF","teamName":"Product","exportedAt":"2025-12-01T00:00:00Z"},
+{"source":{"organizationId":"org-src","team":"BF","teamName":"Product","exportedAt":"2025-12-01T00:00:00Z"},
  "views":[{"name":"${TEAM_NAME}"},{"name":"${TEAM_NAME}: Simple"},{"name":"${TEAM_NAME}: Gone"},{"name":"Assigned to X"}],
  "retired":{"views":["${TEAM_NAME}: Older","${TEAM_NAME}: Needs Decision"]}}
 JSON
 PREV_OTHER="$WORK/prev-other.json"
-jq '.source = {organization: "acme", team: "TT", teamName: "Ops", exportedAt: "2025-12-01T00:00:00Z"}' "$PREV" > "$PREV_OTHER"
+jq '.source = {organizationId: "org-tgt", team: "TT", teamName: "Ops", exportedAt: "2025-12-01T00:00:00Z"}' "$PREV" > "$PREV_OTHER"
+# Same team key in another workspace: only the workspace id tells it from the source. A model exported before source.organizationId
+# existed names its workspace by urlKey alone.
+PREV_OTHER_WS="$WORK/prev-other-ws.json"
+jq '.source.organizationId = "org-tgt"' "$PREV" > "$PREV_OTHER_WS"
+PREV_URLKEY="$WORK/prev-urlkey.json"
+jq '.source |= (del(.organizationId) + {organization: "initech"})' "$PREV" > "$PREV_URLKEY"
 
 # ---- the stateful linear-cli shim ----
 cat > "$WORK/bin/linear-cli" <<'SHIM'
@@ -227,10 +233,10 @@ rc=$(run "$WORK/t1.out"); ck "T1 no args exits 2" 2 "$rc"
 rc=$(run "$WORK/t1b.out" bogus --team TT); ck "T1 unknown subcommand exits 2" 2 "$rc"
 
 # T2 export: placeholders, skip rules, dedup, required flags, ordering, preferences, favorites, retirement. --model names
-# the previous model explicitly: left to its default it would read the live assets/model.json, whose source is also BF.
+# the previous model explicitly, which keeps the live assets/model.json out of the fixture.
 EXP="$WORK/exported.json"
 rc=$(run "$WORK/t2.out" export --team BF --profile src --model "$PREV" --out "$EXP"); ck "T2 export exits 0" 0 "$rc"
-ck_has "T2 header names the favorites user" "favorites for k@basefund.com" "$WORK/t2.out"
+ck_has "T2 header names the favorites user" "favorites for k@initech.com" "$WORK/t2.out"
 ck "T2 view names (base view included, portable, deduped, sorted)" '["${TEAM_NAME}","${TEAM_NAME}: Needs Decision","${TEAM_NAME}: Simple"]' "$(jq -c '[.views[].name]' "$EXP")"
 ck "T2 non-team workspace view excluded" null "$(jq '[.views[].name] | index("All Issues By Project")' "$EXP")"
 ck "T2 dedup keeps the oldest (the one with a description)" "Issues in the \${TEAM_NAME} team that need a decision" "$(jq -r '.views[] | select(.name=="${TEAM_NAME}: Needs Decision") | .description' "$EXP")"
@@ -246,19 +252,27 @@ ck "T2 required flag on specified" true "$(jq '.labels[] | select(.name=="specif
 ck "T2 required flag off for ux" false "$(jq '.labels[] | select(.name=="ux") | .required' "$EXP")"
 ck "T2 states sorted by position then name" '["Backlog","Triage","Planned","Ready for Release","Done"]' "$(jq -c '[.states[].name]' "$EXP")"
 ck "T2 team settings captured" '{"triageEnabled":true,"defaultIssueState":"Backlog"}' "$(jq -c '.team' "$EXP")"
-ck "T2 source recorded" "basefund/BF" "$(jq -r '"\(.source.organization)/\(.source.team)"' "$EXP")"
+ck "T2 source recorded" "org-src/BF" "$(jq -r '"\(.source.organizationId)/\(.source.team)"' "$EXP")"
 # Gone leaves the source → retired; Older stays retired; Needs Decision is back on the source → un-retired; Assigned to X
 # is still on the source (only unportable) → not retired.
 ck "T2 retired: dropped views plus earlier retirements, minus any the source still has" '["${TEAM_NAME}: Gone","${TEAM_NAME}: Older"]' "$(jq -c '.retired.views' "$EXP")"
 ck_has "T2 export lists the retired views" "    - \${TEAM_NAME}: Gone" "$WORK/t2.out"
 rc=$(run "$WORK/t2b.out" export --team BF --profile src --model "$PREV_OTHER" --out "$WORK/exported-b.json"); ck "T2b export exits 0" 0 "$rc"
 ck "T2b a previous model of another source retires nothing" '[]' "$(jq -c '.retired.views' "$WORK/exported-b.json")"
+rc=$(run "$WORK/t2d.out" export --team BF --profile src --model "$PREV_OTHER_WS" --out "$WORK/exported-d.json"); ck "T2d export exits 0" 0 "$rc"
+ck "T2d a previous model of the same team key in another workspace retires nothing" '[]' "$(jq -c '.retired.views' "$WORK/exported-d.json")"
+rc=$(run "$WORK/t2e.out" export --team BF --profile src --model "$PREV_URLKEY" --out "$WORK/exported-e.json"); ck "T2e export against a urlKey-only model exits 2" 2 "$rc"
+ck_has "T2e names the model and the remedy" "model $PREV_URLKEY names its source workspace by urlKey (source.organization)" "$WORK/t2e.out"
+ck_has "T2e gives the id to add" "add source.organizationId, the id of the workspace it was exported from (this run answered for workspace initech = org-src)" "$WORK/t2e.out"
+ck "T2e nothing is written" false "$([ -e "$WORK/exported-e.json" ] && echo true || echo false)"
 rc=$(run "$WORK/t2c.out" export --team BF --profile src --model "$WORK/no-prev.json" --out "$WORK/exported-c.json"); ck "T2c export exits 0" 0 "$rc"
 ck "T2c no previous model retires nothing" '[]' "$(jq -c '.retired.views' "$WORK/exported-c.json")"
 
 # T3 check on the stale target: the plan and exit 1
 rc=$(run "$WORK/t3.out" check --team TT --profile tgt --model "$MODEL"); ck "T3 check exits 1 with gaps" 1 "$rc"
 ck_has "T3 header names the answering workspace" "workspace Acme (acme) · team TT \"Ops\"" "$WORK/t3.out"
+ck_has "T3 header names the model's source team" 'exported from team BF "Product"' "$WORK/t3.out"
+ck_not "T3 no source note on another team" "this team IS the model's source" "$WORK/t3.out"
 ck_re  "T3 triage toggle planned" 'TEAM +update +triageEnabled' "$WORK/t3.out"
 ck_re  "T3 Planned create (required)" 'STATE +create +\* Planned' "$WORK/t3.out"
 ck_re  "T3 Ready for Release create" 'STATE +create +\* Ready for Release' "$WORK/t3.out"
@@ -275,6 +289,28 @@ ck_re  "T3 shared retired view planned for deletion" 'VIEW +delete +  Ops: Old B
 ck_re  "T3 personal retired view left as extra" 'VIEW +extra +  Ops: Old Board +— retired from the model, but a personal view of p' "$WORK/t3.out"
 ck_re  "T3 a view the model never carried stays extra" 'VIEW +extra +  Ops: Custom +— not in the model' "$WORK/t3.out"
 ck_has "T3 summary counts" "create 7 · update 4 · delete 1 · conflict 1 · extra 3" "$WORK/t3.out"
+
+# T3b the source note fires only for the model's own workspace and team
+rc=$(run "$WORK/t3b.out" check --team BF --profile src --model "$MODEL"); ck "T3b check on the source team reports its own gaps" 1 "$rc"
+ck_has "T3b source note on the model's own team" "this team IS the model's source" "$WORK/t3b.out"
+MODEL_OTHER_WS="$WORK/model-other-ws.json"
+jq '.source.organizationId = "org-tgt"' "$MODEL" > "$MODEL_OTHER_WS"
+rc=$(run "$WORK/t3c.out" check --team BF --profile src --model "$MODEL_OTHER_WS"); ck "T3c check on the source team reports its own gaps" 1 "$rc"
+ck_not "T3c no source note for the same team key in another workspace" "this team IS the model's source" "$WORK/t3c.out"
+MODEL_URLKEY="$WORK/model-urlkey.json"
+jq '.source |= (del(.organizationId) + {organization: "initech"})' "$MODEL" > "$MODEL_URLKEY"
+rc=$(run "$WORK/t3d.out" check --team BF --profile src --model "$MODEL_URLKEY"); ck "T3d check against a urlKey-only model exits 2" 2 "$rc"
+ck_has "T3d names the model and the remedy" "model $MODEL_URLKEY names its source workspace by urlKey (source.organization)" "$WORK/t3d.out"
+ck_not "T3d prints no plan" "STATE" "$WORK/t3d.out"
+rc=$(run "$WORK/t3e.out" apply --team TT --profile tgt --model "$MODEL_URLKEY" --dry-run); ck "T3e apply against a urlKey-only model exits 2" 2 "$rc"
+ck_not "T3e no plan on apply either" "dry-run:" "$WORK/t3e.out"
+# Only the urlKey-only shape is refused: a model that also carries the id is read by it, and one that names neither is just another source.
+MODEL_BOTH="$WORK/model-both.json"; jq '.source.organization = "initech"' "$MODEL" > "$MODEL_BOTH"
+rc=$(run "$WORK/t3f.out" check --team BF --profile src --model "$MODEL_BOTH"); ck "T3f a model with the id and the urlKey is checked" 1 "$rc"
+ck_has "T3f it is read by its id" "this team IS the model's source" "$WORK/t3f.out"
+MODEL_NEITHER="$WORK/model-neither.json"; jq '.source |= del(.organizationId)' "$MODEL" > "$MODEL_NEITHER"
+rc=$(run "$WORK/t3g.out" check --team BF --profile src --model "$MODEL_NEITHER"); ck "T3g a model naming no workspace is checked" 1 "$rc"
+ck_not "T3g it reads as another source" "this team IS the model's source" "$WORK/t3g.out"
 
 # T4 dry-run: nothing mutated
 rc=$(run "$WORK/t4.out" apply --team TT --profile tgt --model "$MODEL" --dry-run); ck "T4 dry-run exits 0" 0 "$rc"
@@ -363,7 +399,7 @@ rc=$(run "$WORK/t10.out" check --team TT --profile tgt --model "$WORK/nope.json"
 # T11 the stamped timezone on a relative-date comparator is not drift, so apply converges; a real change beside it still is
 MODEL_TZ="$WORK/model-tz.json"
 cat > "$MODEL_TZ" <<'JSON'
-{"source":{"organization":"basefund","team":"BF","teamName":"Product","exportedAt":"2026-01-01T00:00:00Z"},
+{"source":{"organizationId":"org-src","team":"BF","teamName":"Product","exportedAt":"2026-01-01T00:00:00Z"},
  "team":{},"states":[],"labels":[],
  "views":[{"name":"${TEAM_NAME}: Recent","description":null,"icon":null,"color":null,
    "filterData":{"and":[{"team":{"id":{"in":["${TEAM_ID}"]}}},{"createdAt":{"gte":"-P1D"}}]},"preferences":{},"favorite":false}],
@@ -382,7 +418,7 @@ MODEL_ST="$WORK/model-states.json"
 jq '.labels = [] | .views = [] | .retired.views = []' "$MODEL" > "$MODEL_ST"
 mkdir -p "$LINEAR_SHIM_FIX/tgt4"
 cat > "$LINEAR_SHIM_FIX/tgt4/team.json" <<JSON
-{"data":{"organization":{"name":"Acme","urlKey":"acme"},"viewer":{"name":"k","email":"k@acme.com"},"teams":{"nodes":[{"id":"$TGT_TID","key":"TT","name":"Ops","triageEnabled":true,
+{"data":{"organization":{"id":"org-tgt","name":"Acme","urlKey":"acme"},"viewer":{"name":"k","email":"k@acme.com"},"teams":{"nodes":[{"id":"$TGT_TID","key":"TT","name":"Ops","triageEnabled":true,
  "defaultIssueState":{"id":"r-backlog","name":"Backlog"},"states":{"nodes":[
  {"id":"r-triage","name":"Triage","type":"triage","color":"#FC7840","position":0,"description":"Issue needs to be triaged"},
  {"id":"r-backlog","name":"Backlog","type":"backlog","color":"#bec2c8","position":0,"description":null},

@@ -2,7 +2,7 @@
 # rank-rspec-files.sh — rank a Rails project's spec files by recorded cost, for /test-sweep.
 #
 # WHY THIS EXISTS: suite cost is concentrated in a few dozen files, but no run output says which files those are or which
-# spend the most per example — the shape that marks a fixture-heavy or truncation-tagged file. basefund's apps/api/ci
+# spend the most per example — the shape that marks a fixture-heavy or truncation-tagged file. Acme's apps/api/ci
 # run_rspec already merges every full run's per-file junit times into <git common dir>/rspec-file-times.tsv, shared by
 # every worktree; this reads that ledger plus the last run's per-worker junit for example counts, and adds the two signals
 # timings cannot show: files carrying a slow DB-strategy tag, and identical example descriptions repeated across spec layers

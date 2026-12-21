@@ -94,6 +94,6 @@ Before claiming the system lacks something, check the schema, code, or docs. A t
 
 ## Reference (optional)
 
-For deeper questions about CRT methodology — sufficiency rules, the seven categories of legitimate reservation, Archimedes points, building Goal Trees, transitioning a CRT into a Future Reality Tree — consult H. William Dettmer, *Strategic Navigation: A Systems Approach to Business Strategy* (basefund keeps a text copy under `doc/books/strategic-navigation/`).
+For deeper questions about CRT methodology — sufficiency rules, the seven categories of legitimate reservation, Archimedes points, building Goal Trees, transitioning a CRT into a Future Reality Tree — consult H. William Dettmer, *Strategic Navigation: A Systems Approach to Business Strategy* (acme keeps a text copy under `doc/books/strategic-navigation/`).
 
 Don't read it preemptively. Reach for it when a question goes beyond the conventions in this file — e.g., when the user asks about a process step ("how do we transition into transformation?") or when sufficiency analysis is unclear.

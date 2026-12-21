@@ -20,7 +20,7 @@
 set -uo pipefail
 export SENTRY_NO_CACHE=1
 
-usage() { echo "usage: link-linear.sh <org/project> <SENTRY-SHORT-ID> <LINEAR-ID>   e.g. link-linear.sh alienfast/basefund BASEFUND-1F0 BF-1939" >&2; exit 2; }
+usage() { echo "usage: link-linear.sh <org/project> <SENTRY-SHORT-ID> <LINEAR-ID>   e.g. link-linear.sh alienfast/acme ACME-1F0 BF-1939" >&2; exit 2; }
 [ $# -eq 3 ] || usage
 target="$1"; sid="$2"; lid="$3"
 org="${target%%/*}"; project="${target#*/}"

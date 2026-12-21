@@ -4,7 +4,7 @@
 #
 # EVERY FIXTURE IS SNAPSHOTTED FROM A LIVE FEED, not written from memory — the auto-stall-watch
 # lesson (a hand-written agent-list fixture kept its suite green through 371 ticks of a watcher
-# that matched zero live rows). Snapshotted 2026-08-19 from the basefund fleet:
+# that matched zero live rows). Snapshotted 2026-08-19 from the acme fleet:
 #
 #   /loop /auto delivery   session 9c0e0a3b — the session this hook exists because of
 #   /fleet-retro delivery  session aeea872a — the retro that found it, which runs
@@ -33,7 +33,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")" || exit 1
 TMPROOT=$(mktemp -d) || exit 1
 trap 'rm -rf "$TMPROOT"' EXIT
 
-CHECKOUT="$TMPROOT/basefund"
+CHECKOUT="$TMPROOT/acme"
 mkdir -p "$CHECKOUT/tmp" "$CHECKOUT/.claude/worktrees/bf-997" "$TMPROOT/transcripts"
 
 PAST=$(( $(date +%s) - 3600 ))     # deadline an hour ago
@@ -267,7 +267,7 @@ else
 fi
 
 # --- retiring sessions (fleet-launch.sh marks sessions carried out of a wound-down marker) -------
-# The marker is the key set of the live basefund team marker (2026-10-11), plus `retiring`; the hook input carries
+# The marker is the key set of the live acme team marker (2026-10-11), plus `retiring`; the hook input carries
 # session_id, which is the ledger key's full form (b2bb1003 is the session whose leg-1 token outlived its fleet's deadline).
 RETIRING_SID="b2bb1003-5683-4b0d-8b3d-b1201abbdc38"
 SIBLING_SID="1cc250ad-ee0f-493c-b8d0-47b3acf10a52"

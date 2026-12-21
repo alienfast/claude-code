@@ -236,8 +236,8 @@ A push carries work that has already passed the local gate: the project's check 
 plus whatever part of a suite the check does not run that CI will not run for you. Which part depends on who runs CI next.
 An interactive push to a PR branch gets a full build of the pushed tree within minutes, on more machines than the laptop
 has, so for such a suite the local obligation is the targeted set the change names (the project's reference says how to
-derive it — basefund: `api-rspec-reference.md`'s grep-derived set) and the full suite is CI's; a full local run there
-duplicates a run CI is about to make while blocking the machine (measured 2026-11-06 on basefund: ~6–8 minutes with every
+derive it — acme: `api-rspec-reference.md`'s grep-derived set) and the full suite is CI's; a full local run there
+duplicates a run CI is about to make while blocking the machine (measured 2026-11-06 on acme: ~6–8 minutes with every
 core pegged, 22–64 times a day on one machine, against a 7-minute CI lane on three nodes). An unattended `/finish merge`
 pushes nothing and CI never sees that tree until the integration PR, so there the full local suite is the only gate the
 tree gets and stays owed before the merge. CI's job is what the gate cannot run on your machine — browser suites,
@@ -254,10 +254,10 @@ before source advanced (`skills/finish/references/merge-exit-codes.md` § 5, and
 a tip without re-running the check when nothing was committed after it (a base merge included) and every other unpushed
 commit beneath it reached the branch through a gate of its own, another such landing or a commit a green check covered.
 A commit made under the lint-and-type-check bar alone is still owed a run: the worktree's gate proves its own issue's
-delta, and basefund's check scopes its storybook lane to the diff since the checkout's base, which in a worktree is the
+delta, and acme's check scopes its storybook lane to the diff since the checkout's base, which in a worktree is the
 source branch, so it never ran that commit's stories. A landing that printed `CLEANUP-FAILED:` is owed one too, since an
 untracked file the Step 6 check read may be missing from the commit (2026-12-18: a full `pnpm check` was started on
-basefund's `friday` right after `Merge BF-3712` landed, minutes after the BF-3712 session gated that merged tree).
+acme's `friday` right after `Merge BF-3712` landed, minutes after the BF-3712 session gated that merged tree).
 
 **A push to a branch with an open PR carries the tree that will merge, so sync the base before the local gate, not after
 CI.** CircleCI builds the branch head, not the merge result, so a green build on a branch behind its base says nothing

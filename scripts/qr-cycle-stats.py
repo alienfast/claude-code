@@ -13,8 +13,8 @@ in each run's verdict file (`Cycles:` line) and /finish completion comment; this
 the cross-run rollup those per-issue records don't give you.
 
 Usage: qr-cycle-stats.py <project-slug-substring> [worktree-dir-substring]
-  e.g.  qr-cycle-stats.py basefund           # aggregate + per-issue table
-        qr-cycle-stats.py basefund bf-470    # also dump that dir's dispatch sequence
+  e.g.  qr-cycle-stats.py acme           # aggregate + per-issue table
+        qr-cycle-stats.py acme bf-470    # also dump that dir's dispatch sequence
 """
 import json
 import re

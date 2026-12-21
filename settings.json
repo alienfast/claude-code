@@ -145,9 +145,7 @@
       "Bash(~/.claude/skills/pr-claude/scripts/pr-claude.sh:*)",
       "ClaudeInChromeDomain(linear.app)",
       "ClaudeInChromeDomain(riskos.sandbox.socure.com)",
-      "ClaudeInChromeDomain(app.pr588.stg.basefund.com)",
       "ClaudeInChromeDomain(www.figma.com)",
-      "ClaudeInChromeDomain(app.pr600.stg.basefund.com)",
       "mcp__claude-in-chrome__tabs_create_mcp",
       "Bash(~/.claude/scripts/linear-set-state.sh:*)",
       "ClaudeInChromeDomain(www.chromatic.com)"

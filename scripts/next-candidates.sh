@@ -133,7 +133,7 @@
 #
 # `deploy-gated`-labeled issues wait on a RELEASE, not a merge, and are hidden until every `blocks`
 # blocker reaches one of the project's deployed states — $LINEAR_DEPLOYED_STATES, a comma list the
-# project exports (basefund: `Done` in .claude/settings.json, because its CI sweeps Ready for Release
+# project exports (acme: `Done` in .claude/settings.json, because its CI sweeps Ready for Release
 # to Done only after deploy_production). The same wait holds a dependent whose blocker's code shipped
 # on another branch, where the blocker deploying is what says that branch merged (standards/issue-spec.md
 # § The `deploy-gated` label, the branch shape). TERMINAL_STATES still resolves every other edge: Ready
@@ -554,7 +554,7 @@ me_email=$(linear-cli api query -q -o json 'query{viewer{email}}' 2>/dev/null | 
 # cannot be changed after creation (WorkflowStateUpdateInput carries no `type` field).
 TERMINAL_STATES='["Done","Canceled","Cancelled","Duplicate","Ready For Release","In Review"]'
 # Deployed states — the project's own definition of "live in production", read ONLY for `deploy-gated`
-# issues (header). Per project because what Ready for Release means differs: basefund's CI moves it to Done
+# issues (header). Per project because what Ready for Release means differs: acme's CI moves it to Done
 # after deploy_production, so Done is deployed there; elsewhere Done may mean merged. Empty when unset,
 # which holds every deploy-gated issue for the keeper.
 DEPLOYED_STATES=$(printf '%s\n' "${LINEAR_DEPLOYED_STATES:-}" | jq -Rc 'split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(. != ""))' 2>/dev/null || echo '[]')

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Regression suite for fleet-metrics.py. Builds a fixture checkout + transcript tree carrying the REAL
-# transcript row shapes (verified against live basefund fleet transcripts 2026-08-04: duplicated
+# transcript row shapes (verified against live acme fleet transcripts 2026-08-04: duplicated
 # message ids with verbatim-identical usage, subagent .meta.json sidecars, tool_use/tool_result
 # pairing) and asserts the emitted numbers. GROW THIS SUITE WITH THE SCHEMA — every column added to
 # the script gets an assertion here; never quietly redefine what an existing one means.
@@ -187,7 +187,7 @@ cat > "$RATE_LIMITS_DIR/abc12345-0000.jsonl" <<'EOF'
 {"measured_at":"2026-08-04T11:40:00.000Z","windows":[{"kind":"five_hour","percentUsed":57,"resetsAt":"2026-08-04T15:00:00.000Z"},{"kind":"seven_day","percentUsed":13,"resetsAt":"2026-08-08T22:00:00.000Z"}]}
 {"measured_at":"2026-08-04T15:10:00.000Z","windows":[{"kind":"five_hour","percentUsed":4,"resetsAt":"2026-08-04T20:00:00.000Z"},{"kind":"seven_day","percentUsed":14,"resetsAt":"2026-08-08T22:00:00.000Z"}]}
 EOF
-# Other sessions on the same meter (2026-10-20: basefund's five-session fleet shared the account all night and the verdict
+# Other sessions on the same meter (2026-10-20: acme's five-session fleet shared the account all night and the verdict
 # counted this fleet's four): another project's session read the 10:00 block before the 11:40 peak — counted, named by its
 # project, a worktree dir resolving to its main checkout — while one read the NEXT block and one read the same block on another
 # account (the row's `account`, in the shape mods/rate-limits writes), neither counted.
@@ -455,7 +455,7 @@ q4() { python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print($1)" "
 ck "real gap still flags"  "['ccc33333']" "$(q4 "sorted(s['run_key'] for s in d['sessions'] if s['ledger_missing'])")"
 ck "both sessions present" "2"            "$(q4 "len(d['sessions'])")"
 
-# ---- quota-stall fixture: the RECOVERED shape, from the 2026-08-06 basefund fleet ----
+# ---- quota-stall fixture: the RECOVERED shape, from the 2026-08-06 acme fleet ----
 # Three sessions stop within 3 minutes of each other (04:44/04:45/04:47), stay dark 10.7h, resume
 # within 60s of each other (15:28) and drain NORMALLY with terminal tags. The pre-2026-08-07
 # detector keyed on last-activity + absence of a terminal tag and so reported no stall at all,
@@ -515,7 +515,7 @@ ck "lost session-hours summed" "32.2" "$(q5 "d['windows']['quota_stall_groups'][
 ck_has "stall reported in md"  "quota-stall fingerprint" "$MD5"
 ck_has "md says drained clean" "drained normally" "$MD5"
 
-# ---- quota-stall fixture: RECOVERED with SPREAD ONSET, from the 2026-08-08 basefund fleet ----
+# ---- quota-stall fixture: RECOVERED with SPREAD ONSET, from the 2026-08-08 acme fleet ----
 # Same recovered shape as above, but the sessions go quiet 56.2 minutes apart (09:23:48 / 10:14:01 /
 # 10:20:00 — consecutive deltas 3013s and 359s) because each kept emitting until its own last
 # in-flight delegate drained. They resume 2.1 minutes apart (18:42:04 / 18:40:17 / 18:39:58 — deltas
@@ -669,7 +669,7 @@ ck_lacks "live run does not flip banner" "CEILINGS, not floors" "$MD8"
 ck_lacks "live run prints no meters"     "cutoff-window meters" "$MD8"
 
 # ---- developer-lanes fixture: implementation vs fix-batch attribution, and the tier join ----
-# The 2026-08-09 basefund retro read the by-model token table as "72% of developer output ran on
+# The 2026-08-09 acme retro read the by-model token table as "72% of developer output ran on
 # sonnet" and routed its impl-heavy origin mix at developer model — but 86% of that row was
 # /quality-review fix batches (pinned to sonnet by design) and 14 of 23 issues were implemented at
 # the opus default. Lane membership is decided by dispatch start vs the issue's first
@@ -1512,7 +1512,7 @@ CLAUDE_PROJECTS_DIR="$WORK/projects" "$SCRIPT" --checkout "$CK16H" --hours 24 --
 ck "held: a future deadline admits no held session" "{} None" "$(q16h "str(d['pool_exhausted']['held_sessions']) + ' ' + str(d['pool_exhausted']['forfeited_session_hours'])")"
 
 # ---- 16c. a drained session working an issue that then parked was not idle on the pool ----
-# Measured 2026-11-13 (basefund, 12 sessions): one session landed its fourth ship 1.9h before the deadline, picked the next
+# Measured 2026-11-13 (acme, 12 sessions): one session landed its fourth ship 1.9h before the deadline, picked the next
 # issue five minutes later and worked it past the deadline to a `needs decision` park; the 1.9h from that landing to the
 # deadline printed as the fleet's whole idle tail. A hold tick dispatches no Agent, so a dispatch after the last landing is
 # work in flight and the tail starts there. Session D is that shape, E an attempt that ended an hour before the deadline,
@@ -2101,7 +2101,7 @@ ck_has "never-fired names prefix"   '`prefix` x2' "$MDB"
 ck_lacks "main fixture unflagged"   "compacted nothing" "$MD"
 ck_lacks "no-ledger run unflagged"  "compacted nothing" "$MDW"
 
-# ---- 24. mid-run holds and an off-schema ledger, from the 2026-10-10/11 basefund fleet ----
+# ---- 24. mid-run holds and an off-schema ledger, from the 2026-10-10/11 acme fleet ----
 # fixtures/fleet-metrics-holds/ holds trimmed REAL records: session 1cc250ad's last ship (BF-2131), its first /loop firing after
 # it, four of its 55 PLANNED-HOLD ticks (one with the outcome line after a prose paragraph), the loop-boundary mod's injected user
 # record, and the deadline firing with its NO-CANDIDATES turn; three SHIPPED-MERGE turns of the `backlog` sibling b2bb1003, whose
@@ -2421,7 +2421,7 @@ ck "ledger: dropped entries counted"          "{'normalized': 1, 'dropped': 3}" 
 ck_has "ledger: flag counts both"             '**`b2bb1003` ledger carries 4 off-schema entries (objects where /auto writes bare ids)** — 1 normalized to `.issue`, 3 dropped (no string id);' "$MDH"
 
 # ---- 25. the third ship witness: /auto's AUTO-CONTINUE line, the only trace a queued merge leaves ----
-# The 2026-10-11 basefund fleet halted on a dirty main checkout after each session's last ship had deferred to the merge queue, and the
+# The 2026-10-11 acme fleet halted on a dirty main checkout after each session's last ship had deferred to the merge queue, and the
 # operator then deleted two ledgers as the halt text instructed. The queued ships made no mark-ready call (the drainer makes it) and no
 # session printed the bare `DEFERRED-MERGE: <ID>` tag, so BF-1542 and BF-1599 vanished from the report: 11 shipped against a real 13.
 # TT-401's row is that fleet's BF-1599 text block, trimmed. Controls: a mid-line mention, the line quoted in a user record, and two
@@ -2520,7 +2520,7 @@ print(len([r for r in rows if r['session_set']=='8c16860d,ab260001,b2bb1003']))"
 ck_lacks "overlap: a replace needs no flag and warns of nothing" "this session set shares" "$E26"
 
 # ---- 27. the 5h peak and the headroom verdict read only blocks the fleet ran from their start ----
-# The 2026-10-13 basefund epic fleet launched at 22:52:20Z into a 5h block that had begun at 18:20 and stood at 90%; it reset at
+# The 2026-10-13 acme epic fleet launched at 22:52:20Z into a 5h block that had begun at 18:20 and stood at 90%; it reset at
 # 23:20. The verdict took that 90% as the fleet's peak, found one session active at it, and reported "fits ~1 session, exactly at
 # capacity", while the fleet's first whole block (23:20-04:20, all three sessions working throughout) peaked at 72%: ~24% each, room
 # for a fourth. The reading rows are that fleet's own, verbatim. The second scope is a short fleet that never outlived the block
@@ -2603,7 +2603,7 @@ ck_has "in-window rate: the set-scope banner names the short member" "**The at-p
 ck_lacks "in-window rate: no outsider blame under a session set" "probably falls OUTSIDE the run" "$MD28"
 
 # ---- 29. tests per shipped issue: net test declarations over each ship's landed diff ----
-# The 2026-10-19 basefund suite review: ~25.6k rspec examples growing ~2.8k a week, about one request-spec example in five
+# The 2026-10-19 acme suite review: ~25.6k rspec examples growing ~2.8k a week, about one request-spec example in five
 # re-asserting a cell the policy spec already pins — invisible to a retro that priced a ship in dollars only. BF-901 lands as a
 # merge commit (diffed against its FIRST parent, the integration branch), BF-902 as a fast-forward commit, BF-903 has no commit.
 mk29() { git -C "$1" rev-parse --show-toplevel | sed 's/[^A-Za-z0-9]/-/g'; }
@@ -2710,7 +2710,7 @@ EOF
 run29 e
 ck_has   "tests: per-ship rising while per-kloc falls is a size effect" "previous fleet +0.5 / +0.5 / +0.5) · 14 inserted lines per ship · 344.8 tests per kloc" "$WORK/out29e.md"
 ck_lacks "tests: per-ship rising while per-kloc falls prints no flag" "Tests per shipped issue rose" "$WORK/out29e.md"
-# The mirror, measured on the 2026-11-13 basefund fleet: ships 35% smaller than the fleet before (351 inserted lines against 536)
+# The mirror, measured on the 2026-11-13 acme fleet: ships 35% smaller than the fleet before (351 inserted lines against 536)
 # carried fewer tests each (+11.6 summed against +13.1) at a higher density (33.2 per kloc against 24.4), and the flag fired.
 cat > "$H29" <<'EOF'
 {"fleet_start": "2026-02-01T00:00:00Z", "session_set": "old00002", "shipped": 4, "sessions": 1, "rspec_examples_per_shipped": 3.0, "vitest_tests_per_shipped": 3.0, "story_exports_per_shipped": 3.0, "inserted_lines_per_shipped": 900, "tests_per_kloc": 10.0}
@@ -2912,7 +2912,7 @@ run31d
 ck "set-less lone marker: still serves a typed set"      "1" "$?"
 ck_has "set-less lone marker: its launch filter applies" "matching the window" "$E31"
 
-# ---- 32. untagged no-pick ticks, and a `backlog` session held by an unpickable candidate, from the 2026-11-09 basefund fleet ----
+# ---- 32. untagged no-pick ticks, and a `backlog` session held by an unpickable candidate, from the 2026-11-09 acme fleet ----
 # fixtures/fleet-metrics-nopick/ holds trimmed REAL records of two sessions — every /loop firing, loop-boundary record and
 # outcome turn across the stall — and their real ledgers, both carrying `backlog`. A deleted session's worktree stamp read
 # alive, so BF-3092 ranked pickable and every session dropped it. 0d9dc25d: two untagged no-pick ticks, then eight that name
@@ -2964,7 +2964,7 @@ runn
 ck_has "backlog: a ledger without the token keeps the ran-without wording" "withheld because it ran without \`backlog\`: a \`backlog\` launch would have worked them." "$MDN"
 ck "nopick: the gauge does not read the ledger" "3.38" "$(qn "S['0d9dc25d']['no_pick']['hours']")"
 
-# ---- 33. refused API requests, from the 2026-11-13 basefund fleet ----
+# ---- 33. refused API requests, from the 2026-11-13 acme fleet ----
 # For 34 minutes 10 of that fleet's 12 sessions had requests answered by a Cloudflare challenge page (37 rows: 18 in main loops,
 # 19 in subagents) and every per-session column read clean; the outage was found by reading transcripts. The two error rows are
 # that fleet's own, a main-loop one and a subagent one, with ids, cwd and branch rewritten. The second session is the control: an
@@ -3015,7 +3015,7 @@ ck_lacks "api errors: none seen, no flag"     "**API errors**" "$MD33"
 ck_lacks "api errors: none seen, no totals clause" "API error(s) in" "$MD33"
 
 # ---- 34. a five_hour window most of its block's readings lack is a transient, not the account's meter ----
-# The 2026-11-13 basefund fleet ran on an account that reports only seven_day (Claude Ultra). Four of its 695 readings, all at
+# The 2026-11-13 acme fleet ran on an account that reports only seven_day (Claude Ultra). Four of its 695 readings, all at
 # 1% and all inside two minutes, carried a five_hour window as well; the verdict took one as the fleet's peak and printed "a
 # whole block fits ~483 concurrent session(s): 471 more sessions would have fit", and the trend row would have recorded 5h% 1%.
 # The reading rows are two of that fleet's sessions' own, with the account rewritten. The control strips the seven_day-only
@@ -3101,7 +3101,7 @@ ck "metered block: a verdict prints"               "True" "$(q34 "d['windows']['
 
 # ---- 35. the filing census, attributed to the session whose create call's own result names the issue ----
 # Every agent files under the operator's Linear login, so the census (retro Step 3's created-in-window export) cannot say which
-# rows are the fleet's, and five retros in a row hand-wrote the attribution. Measured on the 2026-11-12 basefund fleet: 20 of 22
+# rows are the fleet's, and five retros in a row hand-wrote the attribution. Measured on the 2026-11-12 acme fleet: 20 of 22
 # rows were the fleet's and 2 an interactive session's; a sibling's pool read named another session's filing 74s after its
 # createdAt; and matching the raw transcript line missed 19 of 22 create results, whose text is `EXIT=0\nBF-3248` with the
 # escaped newline against the id. The create call and its result are that fleet's own, ids rewritten.
@@ -3179,7 +3179,7 @@ ck "census: no export is unmeasured" "False" "$(q35 "d['filings']['measured']")"
 ck_has "census: no export says what writes it" "**Filed (census)** — not measured: no created-in-window census export" "$MD35"
 
 # ---- 36. foreground Bash calls that ran to the tool's timeout ceiling ----
-# Measured by hand across three basefund fleets (2026-11-09, -10, -12; 7, 8 and 12 sessions): 20 of 459, 35 of 300 and 46 of 302
+# Measured by hand across three acme fleets (2026-11-09, -10, -12; 7, 8 and 12 sessions): 20 of 459, 35 of 300 and 46 of 302
 # main-loop foreground Bash calls of 60s or more came back at the 600s ceiling, while Slowest calls printed "10m Bash" for the
 # ceiling and for a call that really took ten minutes alike. The first result row is that fleet's own (paths rewritten); the
 # second carries stdout ahead of the line, as 8 of the 46 did; a caller-chosen 170s timeout emits the same sentence and is no
@@ -3229,7 +3229,7 @@ lines = open(sys.argv[1], encoding='utf-8').read().splitlines()
 col = cells(next(l for l in lines if l.startswith('| fleet start'))).index('ceil%')
 print(cells(next(l for l in lines if l.startswith('| 2026-11-13 00:00')))[col])" "$MD36")"
 
-# ---- 37. a held session's own wakeup, fired on time, is not a quota stall, from the 2026-11-25 basefund fleet ----
+# ---- 37. a held session's own wakeup, fired on time, is not a quota stall, from the 2026-11-25 acme fleet ----
 # fixtures/fleet-metrics-hold-wakeups/ holds REAL records of two `backlog` sessions from their 07:33Z hold iteration to their
 # deadline stop: harness bookkeeping rows dropped, long tool results and injected skill bodies trimmed, addresses replaced. Each
 # tick ends ScheduleWakeup(1800) — armed 07:34:01 and 07:35:01, fired 08:05:00 and 08:06:00 — and the two ~31-minute gaps, just
@@ -3459,7 +3459,7 @@ ck "weekly fall: no fleet figure"                   "None None" "$(q39 "' '.join
 ck_has "weekly fall: the line says why"             "No fleet figure: a reading fell by more than a point inside one weekly window" "$MD39"
 
 # 39d. A reading taken long after the session ended is not its time on the key. REAL rows of session 52073579 from the 2026-12-18
-# basefund epic fleet, accounts renamed: its first two readings after the switch, its last before its final turn (06:20:50Z), and
+# acme epic fleet, accounts renamed: its first two readings after the switch, its last before its final turn (06:20:50Z), and
 # the one it wrote at 20:05Z, 13.7 hours after it finished. Counted, the key spans 22.1h at 1.04 points per session-hour.
 mk39 wk39d001 2026-12-18T21:36:52.000Z 2026-12-19T06:20:50.000Z '[]'
 cat > "$RATE_LIMITS_DIR/wk39d001-0000.jsonl" <<'EOF'
@@ -3472,7 +3472,7 @@ run39 wk39d001
 ck "weekly late reading: left out of the key"       "3 2026-12-19T06:20:41.172Z 8.4" "$(q39 "' '.join(str(K[0][k]) for k in ('readings','last_at','span_h'))")"
 ck "weekly late reading: the session's own hours"   "23 8.4 2.75" "$(q39 "' '.join(str(K[0][k]) for k in ('points','session_hours','points_per_session_hour'))")"
 
-# ---- 40. an epic run's wait on members in flight is not an untagged stall, from the 2026-12-18 basefund epic fleet ----
+# ---- 40. an epic run's wait on members in flight is not an untagged stall, from the 2026-12-18 acme epic fleet ----
 # fixtures/fleet-metrics-inflight/ holds trimmed REAL records of that fleet's four sessions — the opening /loop turn, then from
 # 05:00Z every /loop firing, loop-boundary record and outcome turn — with their real ledgers and the fleet's marker. Three
 # sessions ended their last iterations on `AUTO-CONTINUE: no pick — epic BF-3713: In flight: N member(s) — <ids>` while siblings

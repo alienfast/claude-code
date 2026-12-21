@@ -128,7 +128,7 @@ if [[ -f "$TARGET/.gitattributes" ]] && grep -qE '\.jscpd-baseline\.json[[:space
 emit HAS_JSCPD_MERGE_DRIVER "$driver"
 
 # --- Renovate ----------------------------------------------------------------
-# Config at any of Renovate's file locations, and the self-hosted job (basefund's shape runs renovatebot/github-action).
+# Config at any of Renovate's file locations, and the self-hosted job (acme's shape runs renovatebot/github-action).
 renovate_cfg="$(first_glob "$TARGET"/renovate.json "$TARGET"/renovate.json5 "$TARGET"/.github/renovate.json \
   "$TARGET"/.github/renovate.json5 "$TARGET"/.renovaterc "$TARGET"/.renovaterc.json)"
 emit HAS_RENOVATE_CONFIG "$([[ -n "$renovate_cfg" ]] && echo true || echo false)"
