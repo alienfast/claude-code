@@ -1529,11 +1529,11 @@ def boundary_compactions(checkout, run_key):
 
 
 def rate_limit_peaks(run_key):
-    """The highest reading of each window in a session's mods/rate-limits history, with when it was taken and the account it
-    metered (the row's `account`, absent before the mod recorded one), plus every five_hour reading with its resetsAt and the
-    start of the 5h block it fell in (that resetsAt less five hours), every seven_day reading with its resetsAt, and every
-    reading as (time, account, carried a five_hour window); None without one."""
-    peaks, five_hour, seven_day, rows, n = {}, [], [], [], 0
+    """A session's mods/rate-limits history: every reading of each window with when it was taken and the account it metered (the
+    row's `account`, absent before the mod recorded one), every five_hour reading again with its resetsAt and the start of the
+    5h block it fell in (that resetsAt less five hours), every seven_day reading again with its resetsAt, and every row as
+    (time, account, carried a five_hour window); None without one."""
+    by_kind, five_hour, seven_day, rows, n = {}, [], [], [], 0
     for p in sorted(RATE_LIMITS_DIR.glob(f"{run_key}*.jsonl")):
         try:
             lines = p.read_text(encoding="utf-8").splitlines()
@@ -1551,8 +1551,7 @@ def rate_limit_peaks(run_key):
                 if not isinstance(kind, str) or not isinstance(pct, (int, float)):
                     continue
                 carried = carried or kind == "five_hour"
-                if kind not in peaks or pct > peaks[kind]["percent"]:
-                    peaks[kind] = {"percent": pct, "at": row.get("measured_at"), "account": row.get("account")}
+                by_kind.setdefault(kind, []).append({"percent": pct, "at": row.get("measured_at"), "account": row.get("account")})
                 if kind == "five_hour":
                     reset = ts(w.get("resetsAt"))
                     five_hour.append({"percent": pct, "at": row.get("measured_at"), "account": row.get("account"),
@@ -1562,7 +1561,7 @@ def rate_limit_peaks(run_key):
                     seven_day.append({"percent": pct, "at": row.get("measured_at"), "account": row.get("account"),
                                       "resets_at": w.get("resetsAt")})
             rows.append((ts(row.get("measured_at")), row.get("account"), carried))
-    return {"readings": n, "peaks": peaks, "five_hour": five_hour, "seven_day": seven_day, "rows": rows} if n else None
+    return {"readings": n, "by_kind": by_kind, "five_hour": five_hour, "seven_day": seven_day, "rows": rows} if n else None
 
 
 def fleet_rate_limit_peaks(sessions, fleet_first):
@@ -1577,15 +1576,25 @@ def fleet_rate_limit_peaks(sessions, fleet_first):
     the account inside the block must mostly carry it. An account with no 5-hour window (Claude Ultra) still shows one for a
     moment now and then — on 2026-11-13 four readings of 695, all 1% and all within two minutes, in a block whose other
     readings carried only seven_day — and one such reading read as the fleet's peak sized the window at 483 sessions. Those
-    are kept apart as `five_hour_transient`."""
+    are kept apart as `five_hour_transient`.
+
+    No reading taken more than LATE_READING_GRACE after the fleet's last activity is a peak: it is the account's later state.
+    weekly_movement's docstring has the 2026-12-19 readings."""
     have = [(s["run_key"], s["rate_limit_peaks"]) for s in sessions if s.get("rate_limit_peaks")]
     if not have:
         return None
+    fleet_last = max((s["agg"]["last"] for s in sessions if s["agg"]["last"]), default=None)
+
+    def late(at):
+        when = ts(at)
+        return bool(fleet_last and when and when > fleet_last + LATE_READING_GRACE)
+
     peaks = {}
     for key, rp in have:
-        for kind, pk in rp["peaks"].items():
-            if kind != "five_hour" and (kind not in peaks or pk["percent"] > peaks[kind]["percent"]):
-                peaks[kind] = {**pk, "run_key": key}
+        for kind, readings in rp["by_kind"].items():
+            for r in readings:
+                if kind != "five_hour" and not late(r["at"]) and (kind not in peaks or r["percent"] > peaks[kind]["percent"]):
+                    peaks[kind] = {**r, "run_key": key}
     coverage = {}
 
     def block_coverage(block_start, account):
@@ -1599,6 +1608,8 @@ def fleet_rate_limit_peaks(sessions, fleet_first):
     owned = inherited = transient = None
     for key, rp in have:
         for r in rp.get("five_hour") or []:
+            if late(r["at"]):
+                continue
             if r["block_start"]:
                 with_window, in_block = block_coverage(r["block_start"], r.get("account"))
                 if with_window * 2 < in_block:
@@ -1693,8 +1704,8 @@ def headroom_verdict(sessions, fleet_rl):
 # granularity. A larger fall inside one (account, resetsAt) is a login that moved without the history recording it.
 WEEKLY_FALL_POINTS = 1
 # A session can write a reading long after its last activity, and that one is the account's later state, not the session's burn, so
-# the weekly movement stops reading a session this long after its last activity.
-WEEKLY_READING_GRACE = timedelta(minutes=5)
+# the weekly movement stops reading a session this long after its last activity, and the peaks this long after the fleet's.
+LATE_READING_GRACE = timedelta(minutes=5)
 
 
 def week_readers(keys, exclude):
@@ -1734,7 +1745,7 @@ def weekly_movement(sessions, landings):
 
     Session-hours and ships are the fleet's own while on the key inside the segment's span: a session is on a key from each
     reading of it to its next reading of any key, its first reading reaching back to its first activity and its last forward
-    to its last. A reading taken more than WEEKLY_READING_GRACE after the session's last activity is left out: on 2026-12-19
+    to its last. A reading taken more than LATE_READING_GRACE after the session's last activity is left out: on 2026-12-19
     four sessions that ended by 06:25Z each wrote one more at 20:04Z, and counting the 13.7 hours between as theirs read 0.26
     points per session-hour where their own spans give 0.69. The fleet figures sum segments only when every one names the same
     account and no key fell, since points on two accounts are two meters, and `withheld` says why they are empty."""
@@ -1742,7 +1753,7 @@ def weekly_movement(sessions, landings):
     for s in sessions:
         first, last = s["agg"]["first"], s["agg"]["last"]
         rows = [{**r, "when": ts(r["at"])} for r in (s.get("rate_limit_peaks") or {}).get("seven_day") or []]
-        rows = sorted((r for r in rows if r["when"] and not (last and r["when"] > last + WEEKLY_READING_GRACE)),
+        rows = sorted((r for r in rows if r["when"] and not (last and r["when"] > last + LATE_READING_GRACE)),
                       key=lambda r: r["when"])
         if not rows:
             continue

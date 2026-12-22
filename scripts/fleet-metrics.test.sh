@@ -179,16 +179,17 @@ EOF
 # mods/rate-limits' per-session history, in the shape its historyLine writes: the fleet's peak is each window's highest
 # reading, with the session that saw it. Every run in this suite reads this dir, never the machine's own. The 41/57 block
 # begins at 10:00:00, the fleet's first record, so it is the fleet's own; the 88 sits in a block already running at launch.
+# The 15:10 row is written hours after the fleet's last record (def45678's, at 11:30:00), so it is the account's later state.
 export RATE_LIMITS_DIR="$WORK/rate-limits"
 mkdir -p "$RATE_LIMITS_DIR"
 cat > "$RATE_LIMITS_DIR/abc12345-0000.jsonl" <<'EOF'
 {"measured_at":"2026-08-04T09:59:58.000Z","windows":[{"kind":"five_hour","percentUsed":88,"resetsAt":"2026-08-04T10:00:00.000Z"},{"kind":"seven_day","percentUsed":11,"resetsAt":"2026-08-08T22:00:00.000Z"}]}
 {"measured_at":"2026-08-04T10:05:00.000Z","windows":[{"kind":"five_hour","percentUsed":41,"resetsAt":"2026-08-04T15:00:00.000Z"},{"kind":"seven_day","percentUsed":12,"resetsAt":"2026-08-08T22:00:00.000Z"}]}
-{"measured_at":"2026-08-04T11:40:00.000Z","windows":[{"kind":"five_hour","percentUsed":57,"resetsAt":"2026-08-04T15:00:00.000Z"},{"kind":"seven_day","percentUsed":13,"resetsAt":"2026-08-08T22:00:00.000Z"}]}
+{"measured_at":"2026-08-04T11:30:00.000Z","windows":[{"kind":"five_hour","percentUsed":57,"resetsAt":"2026-08-04T15:00:00.000Z"},{"kind":"seven_day","percentUsed":13,"resetsAt":"2026-08-08T22:00:00.000Z"}]}
 {"measured_at":"2026-08-04T15:10:00.000Z","windows":[{"kind":"five_hour","percentUsed":4,"resetsAt":"2026-08-04T20:00:00.000Z"},{"kind":"seven_day","percentUsed":14,"resetsAt":"2026-08-08T22:00:00.000Z"}]}
 EOF
 # Other sessions on the same meter (2026-10-20: acme's five-session fleet shared the account all night and the verdict
-# counted this fleet's four): another project's session read the 10:00 block before the 11:40 peak — counted, named by its
+# counted this fleet's four): another project's session read the 10:00 block before the 11:30 peak — counted, named by its
 # project, a worktree dir resolving to its main checkout — while one read the NEXT block and one read the same block on another
 # account (the row's `account`, in the shape mods/rate-limits writes), neither counted.
 cat > "$RATE_LIMITS_DIR/zz990001-0000.jsonl" <<'EOF'
@@ -232,20 +233,21 @@ ck "blind sleep hours"  "0.08"     "$(q "d['sessions'][0]['sleep_blind_h']")"
 ck "marker sleep hours" "0.1"      "$(q "d['sessions'][0]['sleep_marker_h']")"
 ck "observed ship tag"  "['TT-1']" "$(q "d['sessions'][0]['observed_shipped']")"
 
-# window readings: the peak five_hour is 57 (not the last reading's 4, after the reset), seven_day the latest 14
-ck "5h reading peak"     "57 2026-08-04T11:40:00.000Z abc12345" "$(q "' '.join(str(d['windows']['readings']['peaks']['five_hour'][k]) for k in ('percent','at','run_key'))")"
-ck "7d reading peak"     "14"       "$(q "d['windows']['readings']['peaks']['seven_day']['percent']")"
+# window readings: the peak five_hour is 57 and the peak seven_day 13, both read at 11:30; the 15:10 row (4 after the reset, 14 on
+# the week) was written after the fleet's last record and is neither
+ck "5h reading peak"     "57 2026-08-04T11:30:00.000Z abc12345" "$(q "' '.join(str(d['windows']['readings']['peaks']['five_hour'][k]) for k in ('percent','at','run_key'))")"
+ck "7d reading peak"     "13"       "$(q "d['windows']['readings']['peaks']['seven_day']['percent']")"
 ck "readings counted"    "4 1"      "$(q "f\"{d['windows']['readings']['readings']} {d['windows']['readings']['sessions_with_history']}\"")"
-ck_has "readings line"   "peak five_hour **57% used** at 2026-08-04T11:40:00.000Z (\`abc12345\`) in a 5h block the fleet ran from its start" "$MD"
+ck_has "readings line"   "peak five_hour **57% used** at 2026-08-04T11:30:00.000Z (\`abc12345\`) in a 5h block the fleet ran from its start" "$MD"
 # the 88 is the highest reading, but its block began at 05:00 and so carries five hours spent before the fleet: kept apart, never the peak
 ck "5h inherited reading" "88 2026-08-04T09:59:58.000Z abc12345" "$(q "' '.join(str(d['windows']['readings']['five_hour_inherited'][k]) for k in ('percent','at','run_key'))")"
 ck_has "inherited note"  "A higher 88% at 2026-08-04T09:59:58.000Z (\`abc12345\`) fell in a 5h block already running when the fleet started" "$MD"
-# the verdict: both fixture sessions were active at the 11:40 peak and the other project's zz990001 had read the same block, so
-# 57% over 3 sessions and the 1.67h the block had run is 11.4% per session-hour — a whole block fits one such session, not three
-ck "headroom verdict"    "3 19.0 1 -2" "$(q "' '.join(str(d['windows']['headroom'][k]) for k in ('sessions_active','pct_per_session','fits_sessions','more_sessions'))")"
-ck "headroom: the fleet's own count, the block's run, the rate" "2 1.67 11.4" "$(q "' '.join(str(d['windows']['headroom'][k]) for k in ('fleet_sessions_active','block_elapsed_h','pct_per_session_hour'))")"
+# the verdict: def45678 was active at the 11:30 peak and the other project's zz990001 had read the same block, so 57% over 2
+# sessions and the 1.5h the block had run is 19.0% per session-hour — a whole block fits one such session, not two
+ck "headroom verdict"    "2 28.5 1 -1" "$(q "' '.join(str(d['windows']['headroom'][k]) for k in ('sessions_active','pct_per_session','fits_sessions','more_sessions'))")"
+ck "headroom: the fleet's own count, the block's run, the rate" "1 1.5 19.0" "$(q "' '.join(str(d['windows']['headroom'][k]) for k in ('fleet_sessions_active','block_elapsed_h','pct_per_session_hour'))")"
 ck "headroom: the other session named by its project" "[{'run_key': 'zz990001', 'project': 'otherproj'}]" "$(q "d['windows']['headroom']['other_sessions']")"
-ck_has "headroom verdict line" "**Headroom verdict** — at the peak reading (57% at 2026-08-04T11:40:00.000Z) the 5h block had run 1.67h of 5 and 3 session(s) were on the meter — 2 of this fleet and 1 other(s) on the same account: \`zz990001\` (otherproj) — burning ~11.4% of the window per session-hour, so a whole block fits ~1 concurrent session(s) at this workload: **2 too many: the window would have filled**." "$MD"
+ck_has "headroom verdict line" "**Headroom verdict** — at the peak reading (57% at 2026-08-04T11:30:00.000Z) the 5h block had run 1.5h of 5 and 2 session(s) were on the meter — 1 of this fleet and 1 other(s) on the same account: \`zz990001\` (otherproj) — burning ~19.0% of the window per session-hour, so a whole block fits ~1 concurrent session(s) at this workload: **1 too many: the window would have filled**." "$MD"
 
 # token attribution: msg_A counted ONCE (1000, not 2000) despite two rows; main = 1000+500+250.
 ck "main tokens dedup"  "1750"     "$(q "d['sessions'][0]['output_tokens']['main/claude-opus-5']")"
@@ -3512,6 +3514,53 @@ ck "inflight: a member nobody shipped leaves the ticks untagged" "1.1 6 6 0 0.0"
 ck_has "inflight: and the flag fires" '**`52073579` sat 1.1h on no-pick ticks no hold tag names** — 6 untagged of 6 no-pick tick(s), outside `held`.' "$MDF"
 ck_has "inflight: naming the members no session shipped" "Its ticks waited on epic member(s) in flight that no session in this fleet shipped: BF-3733, BF-3739 — find who holds each." "$MDF"
 ck_lacks "inflight: under an hour of it does not flag" '`62628ce9` sat' "$MDF"
+
+# ---- 41. a reading taken after the fleet's last activity is no peak ----
+# A session can write a reading long after its last activity (2026-12-19: four sessions that ended by 06:25Z each wrote one more at
+# 20:04Z), and that one is the account under whatever ran later. The 20:04 row here is higher than every reading inside the
+# fleet's span on both windows, and neither the peaks nor the verdict take it. The 06:29 row is four minutes past the fleet's last
+# record, inside the grace, and counts.
+CK41="$WORK/ck41"; mkdir -p "$CK41/tmp"
+git -C "$CK41" init -q 2>/dev/null
+git -C "$CK41" -c user.email=t@t -c user.name=t commit -q --allow-empty -m "init"
+M41="$(git -C "$CK41" rev-parse --show-toplevel | sed 's/[^A-Za-z0-9]/-/g')"
+mkdir -p "$WORK/projects/$M41"
+for spec in "la410001 2026-12-19T00:10:00.000Z 2026-12-19T06:20:00.000Z" "lb410002 2026-12-19T00:12:00.000Z 2026-12-19T06:25:00.000Z"; do
+  set -- $spec
+  cat > "$CK41/tmp/auto-state-$1.json" <<EOF
+{"mode": "loop", "scope": "TT-4100", "status": "drained", "reason": "deadline", "shipped": [], "canceled": [], "skipped": [], "failed": []}
+EOF
+  cat > "$WORK/projects/$M41/$1-0000.jsonl" <<EOF
+{"type":"user","timestamp":"$2","message":{"role":"user","content":"<command-name>/loop</command-name><command-args>/auto epic:TT-4100</command-args>"}}
+{"type":"assistant","timestamp":"$3","message":{"role":"assistant","id":"msg_$1","model":"claude-opus-5","usage":{"input_tokens":10,"output_tokens":100},"content":[{"type":"text","text":"working"}]}}
+EOF
+done
+cat > "$RATE_LIMITS_DIR/la410001-0000.jsonl" <<'EOF'
+{"measured_at":"2026-12-19T01:30:00.000Z","account":"late@example.com","windows":[{"kind":"five_hour","percentUsed":20,"resetsAt":"2026-12-19T06:00:00.000Z"},{"kind":"seven_day","percentUsed":20,"resetsAt":"2026-12-22T00:00:00.000Z"}]}
+{"measured_at":"2026-12-19T05:30:00.000Z","account":"late@example.com","windows":[{"kind":"five_hour","percentUsed":54,"resetsAt":"2026-12-19T06:00:00.000Z"},{"kind":"seven_day","percentUsed":23,"resetsAt":"2026-12-22T00:00:00.000Z"}]}
+{"measured_at":"2026-12-19T20:04:00.000Z","account":"late@example.com","windows":[{"kind":"five_hour","percentUsed":85,"resetsAt":"2026-12-19T21:00:00.000Z"},{"kind":"seven_day","percentUsed":31,"resetsAt":"2026-12-22T00:00:00.000Z"}]}
+EOF
+cat > "$RATE_LIMITS_DIR/lb410002-0000.jsonl" <<'EOF'
+{"measured_at":"2026-12-19T06:29:00.000Z","account":"late@example.com","windows":[{"kind":"five_hour","percentUsed":7,"resetsAt":"2026-12-19T11:00:00.000Z"},{"kind":"seven_day","percentUsed":24,"resetsAt":"2026-12-22T00:00:00.000Z"}]}
+EOF
+J41="$WORK/out41.json"; MD41="$WORK/out41.md"
+run41() { CLAUDE_PROJECTS_DIR="$WORK/projects" "$SCRIPT" --checkout "$CK41" --sessions "$1" --json > "$J41" 2>/dev/null
+          CLAUDE_PROJECTS_DIR="$WORK/projects" "$SCRIPT" --checkout "$CK41" --sessions "$1" > "$MD41" 2>&1; }
+q41() { python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print($1)" "$J41"; }
+run41 la410001,lb410002
+ck "late reading: the 5h peak stays inside the fleet's span" "54 2026-12-19T05:30:00.000Z la410001" "$(q41 "' '.join(str(d['windows']['readings']['peaks']['five_hour'][k]) for k in ('percent','at','run_key'))")"
+ck "late reading: the 7d peak is the one inside the grace"  "24 2026-12-19T06:29:00.000Z lb410002" "$(q41 "' '.join(str(d['windows']['readings']['peaks']['seven_day'][k]) for k in ('percent','at','run_key'))")"
+ck "late reading: every row is still counted as a reading"  "4 2" "$(q41 "f\"{d['windows']['readings']['readings']} {d['windows']['readings']['sessions_with_history']}\"")"
+# 54% over both sessions and the 4.5h the 01:00 block had run is 6.0% per session-hour, so a whole block fits three
+ck "late reading: the verdict is sized at the 54"           "54 2 27.0 4.5 6.0 3 1" "$(q41 "' '.join(str(d['windows']['headroom'][k]) for k in ('five_hour_pct','sessions_active','pct_per_session','block_elapsed_h','pct_per_session_hour','fits_sessions','more_sessions'))")"
+ck "late reading: the trend's 5h% is the 54"                "54" "$(q41 "[r for r in d['history'] if r['session_set']=='la410001,lb410002'][0]['peak_five_hour_pct']")"
+ck_has "late reading: the readings line"                    "peak five_hour **54% used** at 2026-12-19T05:30:00.000Z (\`la410001\`) on \`late@example.com\` in a 5h block the fleet ran from its start; peak seven_day **24% used** at 2026-12-19T06:29:00.000Z (\`lb410002\`) on \`late@example.com\`." "$MD41"
+ck_lacks "late reading: the later 85 is not printed as a peak" "**85% used**" "$MD41"
+ck_lacks "late reading: nor the later 31"                   "**31% used**" "$MD41"
+# lb410002 alone: its one reading falls in the grace, when no session is active, so the fleet's own count stands in for the active one
+run41 lb410002
+ck "in the grace: the reading is the peak"                  "7 2026-12-19T06:29:00.000Z" "$(q41 "' '.join(str(d['windows']['readings']['peaks']['five_hour'][k]) for k in ('percent','at'))")"
+ck "in the grace: the verdict counts the fleet's sessions"  "1 1 0.48 14.48 1 0" "$(q41 "' '.join(str(d['windows']['headroom'][k]) for k in ('sessions_active','fleet_sessions_active','block_elapsed_h','pct_per_session_hour','fits_sessions','more_sessions'))")"
 
 echo
 echo "$PASS passed / $FAIL failed / $SKIP skipped"
