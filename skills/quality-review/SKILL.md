@@ -131,8 +131,8 @@ suppression: a later fix delta that made a tracked item *worse* is a new fix reg
 pnpm check
 ```
 
-**Fails** → we broke a working application. Do not review, do not rationalize: delegate to `developer` (sonnet-tier)
-with "The application was working before our changes. It is now broken. Fix it.", re-run, repeat until green.
+**Fails** → we broke a working application, and review waits until it is fixed: delegate to `developer` (sonnet-tier)
+with the failing output and the note that the baseline passed, re-run, repeat until green.
 **Passes** → the contract holds; proceed.
 
 ### Step 3: Delegate Adversarial Review

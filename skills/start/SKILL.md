@@ -1,6 +1,6 @@
 ---
 name: start
-description: Start working on a Linear issue — check blockers, claim it (assign + In Progress), set up the branch or worktree, plan, implement by delegation with checkpoints, then review. Tokens — `wt` (isolated worktree), `auto` (unattended; used by /auto), `simple` (simple review tier), `interactive` (worktree + claim, then hand off). Use when the user says 'start issue', 'work on PL-XX', 'begin PL-XX', or invokes /start.
+description: Start working on a Linear issue — check blockers, claim it (assign + In Progress), set up the branch or worktree, plan, implement mostly by delegation with checkpoints, then review. Tokens — `wt` (isolated worktree), `auto` (unattended; used by /auto), `simple` (simple review tier), `interactive` (worktree + claim, then hand off). Use when the user says 'start issue', 'work on PL-XX', 'begin PL-XX', or invokes /start.
 ---
 
 # Start Issue
@@ -11,10 +11,10 @@ Automates the workflow for starting and implementing a Linear issue with the `li
 
 This skill is the canonical home of the contract; `/quality-review` and the delegation template below point here.
 
-**We are modifying a WORKING application. If the application stops working, that is OUR failure. Period.**
+**We are modifying a working application. If it stops working, our changes broke it and the fix is ours.**
 
 There is no "pre-existing" failure during implementation. Step 5's baseline establishes a clean starting point; from
-that moment every `pnpm check` failure is caused by our changes and is ours to fix — no excuses, deflection or deferral.
+that moment every `pnpm check` failure is caused by our changes and is ours to fix.
 
 1. **`pnpm check` must pass at all times.** Run it early and often; Turborepo caching keeps an unchanged tree cheap when
    the heavyweight lanes sit behind cached turbo tasks. It may not cover every suite a project has (the project's
@@ -261,7 +261,8 @@ Step 5 in place): read-only `Explore` agents needing only the digest, carrying R
 AREA, not by question — a narrow, well-located change gets ONE agent (a fan-out re-finds the same files); a multi-area
 issue (component + theme + i18n + stories; API + UI + tests) gets **2–3 focused agents in one message**, each named an
 area and concrete starting points; more than 3 buys little. If exploration was not pre-dispatched (a non-happy-path
-re-entry, a stale resumed plan), dispatch it now — never read exploration targets yourself.
+re-entry, a stale resumed plan), dispatch it now: a sweep of an area belongs to an agent, and only a lookup whose target
+you already know is a direct read.
 
 **Auto mode: skip the plan-mode tools entirely.** Nobody can approve, so do NOT call `EnterPlanMode`/`ExitPlanMode` (an
 unanswered prompt stalls the loop). Do items 1–7 below, compose the plan in Step 7's format, and go **directly to
@@ -345,16 +346,19 @@ reconstruct intent if the session is interrupted.
 
 ### Step 8: Implement via Delegation
 
-**Your role is orchestrator only.** Do not read source files, write code, run grep, or edit. Every implementation action
-is delegated through the Agent tool; you dispatch, verify with `pnpm check`, update Linear (checkboxes, comments), and
-decide what to delegate next. If you catch yourself reading a source file or editing code, stop — delegate it.
+**You orchestrate; delegates implement.** Your context has to carry the issue through review and `/finish`, so
+implementation goes through the Agent tool: you dispatch, verify with `pnpm check`, update Linear (checkboxes,
+comments), and decide what to delegate next. Read a file yourself when that is how you verify a delegate's report, and
+make an edit yourself only when it finishes in a handful of tool calls (one file, a few lines, no contract change);
+anything larger is a dispatch.
 
 **Agents:** `developer` (implements, tests, fixes), `quality-reviewer` (security, performance, best practices),
 `debugger` (errors, root causes), `architect` (designs when implementation reveals architectural questions).
 
-**Parallel is the default, not the exception.** Tasks that do not depend on each other's output launch in one message
-with multiple Agent calls; sequential needs a justification. Before dispatching a batch, enumerate each agent's write
-targets ([standards/agent-coordination.md](../../standards/agent-coordination.md) § Write-target exclusivity). Dispatch
+**Independent tasks go out together.** Tasks that do not depend on each other's output launch in one message with
+multiple Agent calls; split work only where the pieces are separable (disjoint write targets, clean interfaces) and
+keep coupled work in one dispatch. Before dispatching a batch, enumerate each agent's write targets
+([standards/agent-coordination.md](../../standards/agent-coordination.md) § Write-target exclusivity). Dispatch
 synchronously (`run_in_background: false`) whenever the next step consumes the result — every implementation and fix
 dispatch here; a backgrounded dispatch reports in a completion notification (same file, § Background-agent completion
 reports — the spawn-policy mod forces synchronous dispatch for `developer`, `quality-reviewer` and `quality-verifier`
@@ -411,12 +415,13 @@ Acceptance: [How to verify success — MUST include "pnpm check passes"]
    against its scope. **A Write blocked by the isolation guard is a hard stop: read `references/blocked-write.md`.**
 2. **A self-resolved deviation is design feedback, not a note.** When a delegate reports it departed from the plan (a
    rename to dodge a collision, an uncalled-for guard, a split step), ask what made it necessary and whether the plan's
-   shape did; where the report does not say, dispatch `architect` rather than reading the code yourself. Accepting the
-   workaround silently costs a review cycle — the reviewer reads the same evidence and files the finding you already had.
+   shape did; where the report does not say, read the changed lines when that settles it, and dispatch `architect` when
+   the question is the plan's shape. Accepting the workaround silently costs a review cycle — the reviewer reads the
+   same evidence and files the finding you already had.
 3. Verify the result (type checks, tests, dev server — whatever applies).
 4. If validation fails, the delegate broke the working application: delegate the fix back to `developer` or `debugger`
-   framed as "The application was working before our changes. Your changes broke it. Fix it." Never accept
-   "pre-existing" — the baseline passed.
+   with the failing output and the reason it is theirs: the baseline passed, so the change introduced the failure.
+   A report that calls a `pnpm check` failure pre-existing is not accepted, for the same reason.
 5. Check off completed checkboxes (a criterion about what a surface shows takes the evidence `skills/finish/SKILL.md`
    Step 3 names): `linear-cli issues get PL-13 --output json` for the current description, `Write` the
    full description to `tmp/linear-description-<issue-id-lowercased>.md` changing only `- [ ]` → `- [x]` (no rewrite

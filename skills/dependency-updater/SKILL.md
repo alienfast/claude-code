@@ -58,7 +58,7 @@ parallel batch, enumerate each agent's write targets — [standards/agent-coordi
 Two agents earn their cost on most runs; the others are exceptions, dispatched only on a specific trigger:
 
 - `general-purpose` — **routine.** One per package needing research, all in a single parallel batch (not
-  `research-lead`, which fans out its own subagents — overkill per package).
+  `research-lead`, whose many-source synthesis is overkill per package).
 - `developer` — **routine when the gate is red.** A real migration behind a breaking change, carrying that package's
   research.
 - `technical-writer` — **once, at ship time.** The update summary reused by the completion comment and the PR.

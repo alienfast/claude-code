@@ -44,6 +44,6 @@ Watch the wind-down with [`/fleet-status`](../fleet-status/SKILL.md) — the fle
 ## Error Handling
 
 - Not in a git repo, or `claude`/`jq` missing → the script errors before writing anything; relay it.
-- No marker at all → `nothing to stop`, exit 1, nothing written (until 2026-10-28 a stop with no marker wrote one, which
-  then gated every later solo `/auto`). A token naming a fleet with no marker → the same, with the fleets that do have
+- No marker at all → `nothing to stop`, exit 1, nothing written (a marker written here would gate every later solo
+  `/auto`). A token naming a fleet with no marker → the same, with the fleets that do have
   one listed. A fleet that already ended at its deadline → the marker is left as is.

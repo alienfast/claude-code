@@ -38,7 +38,7 @@ A standardized project has all of:
   the workflow's own Renovate pin looked up on npm, replacements off, holds mirroring the target's `.ncurc.cjs` rejects)
   and `.github/workflows/renovate.yml` running as the org's `acme-renovate` GitHub App on the same 4-hourly cron.
 - **`.claude/update.sh`** in the house shape — runs `~/.claude/update.sh` (which owns the `~/.claude` pull), then the
-  project's own tool checks, then `lint_and_fix "pnpm check-biome && pnpm check-markdown"`; it no longer pulls `~/.claude`
+  project's own tool checks, then `lint_and_fix "pnpm check-biome && pnpm check-markdown"`; it does not pull `~/.claude`
   itself.
 - **`.vscode`** wired to the `check-types` task, with **no stale `build:ide` script**.
 - **tsdown** as the bundler *if the project builds a library/CLI*.
