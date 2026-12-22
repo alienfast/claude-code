@@ -82,10 +82,10 @@ if [[ -n "$(first_glob "$TARGET"/tsdown.config.*)" ]] || has_dep tsdown; then bu
 elif [[ -n "$(first_glob "$TARGET"/tsup.config.*)" ]] || has_dep tsup; then bundler="tsup"; fi
 emit BUNDLER "$bundler"
 
-# --- Private @alienfast registry consumption ---------------------------------
+# --- @alienfast registry -----------------------------------------------------
 # Does the target depend on @alienfast/* and, if so, where do those tarballs resolve from?
-# npm.pkg.github.com anywhere the *current* package manager records the scope => private GitHub
-# Packages (needs `registries:` + token injection). Check registry-config files AND every lockfile,
+# npm.pkg.github.com anywhere the *current* package manager records the scope => a leftover GitHub
+# Packages mapping, which converge removes. Check registry-config files AND every lockfile,
 # not just pnpm-lock.yaml — a pre-migration project on yarn/npm has no pnpm-lock.yaml yet, so keying
 # off it alone is a false negative (the mapping lives in .npmrc / .yarnrc.yml / the yarn|npm lockfile).
 alienfast="none"
@@ -128,7 +128,7 @@ if [[ -f "$TARGET/.gitattributes" ]] && grep -qE '\.jscpd-baseline\.json[[:space
 emit HAS_JSCPD_MERGE_DRIVER "$driver"
 
 # --- Renovate ----------------------------------------------------------------
-# Config at any of Renovate's file locations, and the self-hosted job (acme's shape runs renovatebot/github-action).
+# Config at any of Renovate's file locations, and the self-hosted job (the house shape runs renovatebot/github-action).
 renovate_cfg="$(first_glob "$TARGET"/renovate.json "$TARGET"/renovate.json5 "$TARGET"/.github/renovate.json \
   "$TARGET"/.github/renovate.json5 "$TARGET"/.renovaterc "$TARGET"/.renovaterc.json)"
 emit HAS_RENOVATE_CONFIG "$([[ -n "$renovate_cfg" ]] && echo true || echo false)"

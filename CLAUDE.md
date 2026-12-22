@@ -44,8 +44,7 @@ explicit grant. Read [standards/git.md](standards/git.md) before any git operati
   harness-written directory (`telemetry/`, `state/`, `sessions/`, `tasks/`), and a built-in fallback must be surfaced
   where a human looks.
 - Tracked files and commit messages in this repo never name a private company or project. Examples and measurements
-  cite `acme` (and names built on it, such as `acme-control-panel`); `~/.claude/local/stand-ins.md` (gitignored) names
-  the real one on a machine that has it, for the instruction that must act on the real thing.
+  cite `acme`; an instruction that must act on the real one asks the user for it when it runs.
 - Create documentation only when explicitly requested. Do not modify generated or build artifacts.
 - Always Read a file before Write or Edit. If Write fails, Read and retry; never work around it with shell redirection,
   and never create duplicate or debug files as a workaround.
