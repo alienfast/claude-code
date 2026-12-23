@@ -188,6 +188,7 @@ Before finalizing the description, verify:
   ([standards/git.md](../../standards/git.md) § Linear auto-close keywords)
 - [ ] Every shipped Linear ID from the census appears in the Executive Summary exactly once — a line under `### Issues in
   this release` or the internal line — and no referenced-only ID appears at all
+- [ ] A `skip <ID>` / `ignore <ID>` line the existing body carried for the head branch's issue is still in the new body
 - [ ] Every Executive Summary theme bullet and issue line goes live on merge — nothing under a mirror of an externally
   managed system (identity-provider snapshots, vendor-console exports) is claimed as in this release
 - [ ] On a multi-issue PR the Executive Summary opens with a headline and themed `###` sections, carries no issue IDs in
@@ -229,7 +230,10 @@ reference headings, and ends with the PR link in place of the Slack-style underl
   `Canceled` is referenced-only; credit its work to the absorbing issue. Every shipped ID appears exactly once —
   customer-visible ones as a line under `### Issues in this release`, internal-only ones on the trailing `Also in this
   release, with no customer-visible change:` line as bare IDs — and referenced-only IDs nowhere. Written from memory, a
-  bundle's summary names zero of the issues it shipped.
+  bundle's summary names zero of the issues it shipped. One line is outside this rule: an existing `skip <ID>` (or
+  `ignore <ID>`) line naming the issue in the head branch name stays in the body, on its own line, through every rewrite.
+  It is not a reference: it unlinks the PR from that issue, and without it the merge moves the issue (an epic with members
+  still open).
 - **On a multi-issue PR the themes are the summary and the issue list is the reference.** A bundle has many problems, so
   no single **Problem:** block. Open with a headline paragraph (1–3 sentences, what this release is about in the
   business's words), then 3–6 `###` theme headings named for what the reader does or gets ("Managing an organization",

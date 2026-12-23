@@ -19,16 +19,24 @@
 #   base    --base; else the epic's recommendation's or marker's; else `start.wt-source-branch`;
 #           else the checkout's current branch — unless that is the integration branch itself, which is ASK=base.
 #   roster  every member of the live graph (epic-graph.sh: the epic's descendants and their blockers, terminal
-#           included) except the root, nested `epic` containers, and Canceled/Duplicate members, split by whether a
-#           commit subject on <branch> names the ID — LANDED, in the order they landed, is what the PR body lists;
+#           included) except the root, nested `epic` containers not yet terminal, and Canceled/Duplicate members, split by
+#           whether a commit subject on <branch> names the ID — LANDED, in the order they landed, is what the PR body lists;
 #           NOT_LANDED is reported and left out, since the PR carries only what is on the branch.
+#   open    OPEN_MEMBERS: the epic's descendants (never its blockers) whose state type is not completed, canceled or
+#           duplicate, nested `epic` containers excepted; by type, so In Review is open. Linear links a PR to the issue its
+#           head branch names as closing, so merging `epic/<id>` would move the epic with these still open: a PR this opens
+#           carries `skip <EPIC-ID>`. The merge also ends the branch (finish-merge.sh refuses later ships into it), so
+#           stderr warns of both.
 #
-# Output (stdout, key=value): EPIC, EPIC_SOURCE, BRANCH, BASE, BASE_SOURCE, LANDED, NOT_LANDED, SKIPPED, then
-# integration-pr.sh's PR_URL / PR_NUMBER / CREATED / BEHIND, or DRY_RUN=1 in place of them. Exit 1 on an error,
-# 3 when a choice needs the user (ASK=epic with CANDIDATES=, or ASK=base). Read-write only past --dry-run, and
-# only through integration-pr.sh (pushes the branch, opens the PR). Never switches the checkout.
+# Output (stdout, key=value): EPIC, EPIC_SOURCE, BRANCH, BASE, BASE_SOURCE, LANDED, NOT_LANDED, SKIPPED, OPEN_MEMBERS
+# (only when there are any), then integration-pr.sh's PR_URL / PR_NUMBER / CREATED / BEHIND, or DRY_RUN=1 in place of
+# those four. Exit 1 on an error, 3 when a choice needs the user (ASK=epic with CANDIDATES=, or ASK=base). Read-write
+# only past --dry-run, and only through integration-pr.sh (pushes the branch, opens the PR). Never switches the checkout.
 
 set -eo pipefail
+
+# linear-cli installs to ~/.cargo/bin, which is not on a non-interactive PATH.
+export PATH="$HOME/.cargo/bin:$PATH"
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 dry_run=0; base_opt=""; branch_opt=""; epic_arg=""
@@ -37,7 +45,7 @@ while [ $# -gt 0 ]; do
     --dry-run) dry_run=1 ;;
     --base) [ -n "${2:-}" ] || { echo "ERROR: --base needs a branch name" >&2; exit 1; }; base_opt="$2"; shift ;;
     --branch) [ -n "${2:-}" ] || { echo "ERROR: --branch needs a branch name" >&2; exit 1; }; branch_opt="$2"; shift ;;
-    -h|--help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "ERROR: unknown option '$1'" >&2; exit 1 ;;
     *) [ -z "$epic_arg" ] || { echo "ERROR: one epic id at most (got '$epic_arg' and '$1')" >&2; exit 1; }; epic_arg="$1" ;;
   esac
@@ -142,6 +150,18 @@ skipped=$(printf '%s' "$graph" | jq -r --arg root "$epic" '
     (.terminal[] | select((.state_type // "" | ascii_downcase) as $t | $t == "canceled" or $t == "duplicate") | "\(.identifier)(\(.state))") ]
   | join(",")')
 
+# Open by state TYPE, not by the graph's members/terminal split: epic-graph.sh files In Review under terminal[] by name, and such a child keeps its epic open.
+OPEN='def open: (.state_type // "" | ascii_downcase) as $t | $t != "completed" and $t != "canceled" and $t != "duplicate";'
+open_ids=$(printf '%s' "$graph" | jq -r "$OPEN"'
+  .members[] | select(.kind == "descendant" and open and (any(.labels[]?; ascii_downcase == "epic") | not)) | .identifier')
+filed_terminal=$(printf '%s' "$graph" | jq -r "$OPEN"' .terminal[] | select(.kind == "descendant" and open) | .identifier')
+# terminal[] rows carry no labels, so a nested epic filed there is told apart by reading it; an unreadable one counts as open.
+for id in $filed_terminal; do
+  linear-cli issues get "$id" -o json 2>/dev/null | jq -e 'any(.labels.nodes[]?; .name | ascii_downcase == "epic")' >/dev/null 2>&1 \
+    || open_ids="$open_ids $id"
+done
+open_members=$(printf '%s\n' $open_ids | awk 'NF' | sort | paste -sd, -)
+
 # One oldest-first walk of the branch: each id lands at the first commit whose SUBJECT names it, anchored so BF-12 never
 # matches BF-123. /finish puts the id in the subject (`<ID>: …`, `Merge <ID>`); a body citing the id ("leaves <ID> for
 # later") is not that issue's change, which is why this reads subjects rather than --grep over the whole message. The
@@ -159,9 +179,27 @@ done
 
 printf 'EPIC=%s\nEPIC_SOURCE=%s\nBRANCH=%s\nBASE=%s\nBASE_SOURCE=%s\nLANDED=%s\nNOT_LANDED=%s\nSKIPPED=%s\n' \
   "$epic" "$epic_source" "$branch" "$base" "$base_source" "$landed" "$not_landed" "$skipped"
+[ -z "$open_members" ] || echo "OPEN_MEMBERS=$open_members"
 [ -n "$landed" ] || echo "WARN: no member's commit is on $branch yet — the PR body would carry no roster" >&2
 
-if [ "$dry_run" = 1 ]; then echo "DRY_RUN=1"; exit 0; fi
+warn_open() { # <where the skip line stands> — silent when no member is open
+  [ -n "$open_members" ] || return 0
+  echo "WARN: epic $epic still has open members ($open_members): merging its PR ends $branch for them (finish-merge.sh refuses later ships into it)," \
+    "and the head branch links the epic as closing, so the merge also moves it to the team's on-merge state. $1" \
+    "Without the line, move the epic back after the merge. Work that must ship before the rest takes a nested phase epic with its own PR (/epic-prep Step 8)." >&2
+}
+
+if [ "$dry_run" = 1 ]; then
+  warn_open "A PR this opens carries \`skip $epic\`; add it by hand to one already open, and keep it through /pr-update."
+  echo "DRY_RUN=1"; exit 0
+fi
 ids=$(printf '%s' "$landed" | tr ',' ' ')
-# shellcheck disable=SC2086 — the ids are the argument list
-exec "$script_dir/integration-pr.sh" "$branch" "$base" $ids
+skip_args=()
+[ -z "$open_members" ] || skip_args=(--skip "$epic")
+# shellcheck disable=SC2086 # the ids are the argument list
+out=$("$script_dir/integration-pr.sh" ${skip_args[@]+"${skip_args[@]}"} "$branch" "$base" $ids)
+printf '%s\n' "$out"
+case "$out" in
+  *CREATED=1*) warn_open "The body carries \`skip $epic\`; keep it through /pr-update." ;;
+  *) warn_open "The PR already existed and its body was left as it was: add the line \`skip $epic\` to it by hand unless it is there." ;;
+esac

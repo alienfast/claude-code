@@ -220,8 +220,12 @@ branch). The fleet ships the agent work in front of the gate and idles there, an
 operator does. Report each gate with what it needs (a preview needs a push; production needs the branch merged onto
 `base`) and the agent members it holds, and put the release shape to the operator: prep the nested phase epic that ends at
 the first gate instead (`/epic-prep <PHASE-ID>`), which ships as its own PR, then prep the next phase once its human steps
-are done; a mid-epic PR of this branch is the operator's call. A `human` member that holds only the epic itself — a
-post-deploy step at the tail — is not a gate.
+are done. A mid-epic PR of this branch is not an alternative: merging the branch's PR ends the branch, `finish-merge.sh`
+refuses later ships into it, and work that must ship early takes the phase-epic route. A `human` member that holds only
+the epic itself — a post-deploy step at the tail — is not a gate. Merging the PR with members open would also move the
+epic to Done, since Linear links a PR from `epic/<id>` to the epic as closing. As the guard for a PR merged that way
+regardless, `epic-pr.sh` writes `skip <EPIC-ID>` into the body while members remain open; keep that line through
+`/pr-update`.
 
 Persist the recommendation with the scope fields `fleet-launch.sh` and `fleet-status.sh` read — `scope`, `members` (the
 prep-time membership: the burn-down baseline), `branch`, `base` — alongside the sizing block `/auto-prep` writes
