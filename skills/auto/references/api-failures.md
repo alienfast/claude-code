@@ -16,7 +16,8 @@ mid-iteration, or when a recovery prompt (a human's, or an `auto-rewake:` remind
   same `/full auto wt <ISSUE-ID>` (idempotent on the issue and its worktree) instead of applying Step 4's failure row,
   which would post a failure comment and `stalled` label on a healthy issue and burn a `reviewBlocks` slot.
 
-Authentication, permission, and unknown-state-name failures are not transient and keep their documented handling.
+Authentication, permission, and unknown-state-name failures, and a stranded login session's lost user lookup and DNS
+(SKILL.md § Error Handling), are not transient and keep their documented handling.
 
 ## Handling
 
