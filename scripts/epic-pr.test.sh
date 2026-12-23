@@ -4,8 +4,9 @@
 # its two ASK exits (no candidate, several candidates); the base order (--base, recorded, config, checkout) and the
 # ASK when the checkout sits on the integration branch; the roster split — landed members in landing order, a
 # subject-only, id-anchored match (EP-20 never lands EP-2; a body citing EP-4 does not land it), the root and
-# Canceled/Duplicate members skipped; --dry-run writing nothing; and the real run handing integration-pr.sh the landed
-# ids in order, creating the PR once and finding it on the next run.
+# Canceled/Duplicate members skipped; --dry-run writing nothing; the real run handing integration-pr.sh the landed
+# ids in order, creating the PR once and finding it on the next run; and OPEN_MEMBERS — descendants open by state type,
+# In Review included, blockers and nested epics not — with the WARN and the body's `skip <EPIC>` line it drives.
 #
 # Isolation: a throwaway repo with a bare origin; linear-cli and gh are PATH shims; HOME is an empty dir so
 # epic-graph.sh's cargo-bin prepend cannot resurrect the real CLI. Run by hand: bash ~/.claude/scripts/epic-pr.test.sh
@@ -43,6 +44,7 @@ cat > "$WORK/bin/linear-cli" <<EOF
 #!/bin/bash
 FIX="$FIX"
 if [ "\$1" = issues ] && [ "\$2" = get ]; then
+  [ "\$3" != "\${GET_FAILS:-}" ] || exit 2
   [ -f "\$FIX/\$3.json" ] && jq -c '.data.issue' "\$FIX/\$3.json" && exit 0
   exit 2
 fi
@@ -173,6 +175,7 @@ ck_has "T6 body names EP-2" "- EP-2: second card" "$WORK/pr-body.md"
 ck_lacks "T6 body omits the unlanded member" "EP-4" "$WORK/pr-body.md"
 ck_lacks "T6 body omits the canceled member" "EP-5" "$WORK/pr-body.md"
 ck "T6 checkout untouched" main "$(g branch --show-current)"
+ck "T6 open members: under a nested epic yes, the container no" "EP-3,EP-4,EP-7" "$(val "$WORK/t6" OPEN_MEMBERS)"
 rc=$(run "$WORK/t6b" EP-1)
 ck "T6b second run finds the PR" 0 "$(val "$WORK/t6b" CREATED)"
 ck "T6b same number" 42 "$(val "$WORK/t6b" PR_NUMBER)"
@@ -190,6 +193,74 @@ for i in $(seq 1 150); do g worktree add "$WORK/many/a-long-worktree-directory-n
 rc=$(run "$WORK/t8" --dry-run EP-8)
 ck "T8 many worktrees: the main checkout is still resolved" 1 "$rc"
 ck_has "T8 and the script reaches its own error" "/epic-prep EP-8" "$WORK/t8.err"
+
+# T9 — what counts as open. EP-30's children: EP-31 In Review (type started, terminal to the graph by name), EP-32 Done, EP-33 an In Review nested epic over
+# a Done EP-34, EP-35 Canceled, EP-36 Duplicate, EP-37 Planned, EP-38 a Planned nested epic. EP-37 is blocked by EP-40 (Planned) and EP-41 (In Review), neither
+# a child. Only EP-31 and EP-37 are open members.
+node EP-30 "open epic"    Planned     unstarted '[{"name":"epic"}]' null "$(kids EP-31 EP-32 EP-33 EP-35 EP-36 EP-37 EP-38)" '[]' '[]'
+node EP-31 "in review"    "In Review" started   '[]'                EP-30 '[]' '[]' '[]'
+node EP-32 "done"         Done        completed '[]'                EP-30 '[]' '[]' '[]'
+node EP-33 "phase review" "In Review" started   '[{"name":"epic"}]' EP-30 "$(kids EP-34)" '[]' '[]'
+node EP-34 "done below"   Done        completed '[]'                EP-33 '[]' '[]' '[]'
+node EP-35 "dropped"      Canceled    canceled  '[]'                EP-30 '[]' '[]' '[]'
+node EP-36 "same as 32"   Duplicate   duplicate '[]'                EP-30 '[]' '[]' '[]'
+node EP-37 "planned"      Planned     unstarted '[]'                EP-30 '[]' '[]' \
+  '[{"type":"blocks","issue":{"identifier":"EP-40"}},{"type":"blocks","issue":{"identifier":"EP-41"}}]'
+node EP-38 "phase"        Planned     unstarted '[{"name":"epic"}]' EP-30 '[]' '[]' '[]'
+node EP-40 "blocker"      Planned     unstarted '[]'                null '[]' '[]' '[]'
+node EP-41 "blocker rev"  "In Review" started   '[]'                null '[]' '[]' '[]'
+g branch epic/ep-30 main; g checkout -q epic/ep-30
+g commit -q --allow-empty -m "EP-32: done"
+g checkout -q main
+rm -f "$WORK/pr-created" "$WORK/pr-body.md"
+rc=$(run "$WORK/t9" --dry-run --base main EP-30)
+ck "T9 exit" 0 "$rc"
+ck "T9 open members" "EP-31,EP-37" "$(val "$WORK/t9" OPEN_MEMBERS)"
+ck_has "T9 warns with the ids" "WARN: epic EP-30 still has open members (EP-31,EP-37)" "$WORK/t9.err"
+ck_has "T9 says the merge ends the branch for them" "merging its PR ends epic/ep-30 for them" "$WORK/t9.err"
+ck_has "T9 dry-run wording" 'A PR this opens carries `skip EP-30`' "$WORK/t9.err"
+rc=$(run "$WORK/t9b" --base main EP-30)
+ck "T9b created" 1 "$(val "$WORK/t9b" CREATED)"
+ck "T9b open members" "EP-31,EP-37" "$(val "$WORK/t9b" OPEN_MEMBERS)"
+ck "T9b body carries the skip line on its own" "skip EP-30" "$(grep -x 'skip EP-30' "$WORK/pr-body.md")"
+ck_has "T9b says the body carries it" 'The body carries `skip EP-30`' "$WORK/t9b.err"
+ck_lacks "T9b asks for no hand edit" "by hand" "$WORK/t9b.err"
+rc=$(run "$WORK/t9c" --base main EP-30)
+ck "T9c finds the PR" 0 "$(val "$WORK/t9c" CREATED)"
+ck_has "T9c asks for the line by hand" 'add the line `skip EP-30` to it by hand' "$WORK/t9c.err"
+ck_lacks "T9c does not claim the body carries it" "The body carries" "$WORK/t9c.err"
+rc=$(GET_FAILS=EP-33 run "$WORK/t9d" --dry-run --base main EP-30)
+ck "T9d a terminal row whose labels cannot be read counts as open" "EP-31,EP-33,EP-37" "$(val "$WORK/t9d" OPEN_MEMBERS)"
+rc=$(run "$WORK/t9e" --base nowhere EP-30)
+ck "T9e integration-pr.sh's failure is the exit code" 1 "$rc"
+ck_has "T9e and its error reaches stderr" "'nowhere' is not on origin" "$WORK/t9e.err"
+
+# T10 — every member terminal: no OPEN_MEMBERS, no WARN, no skip line.
+node EP-50 "finished epic" Planned  unstarted '[{"name":"epic"}]' null "$(kids EP-51 EP-52)" '[]' '[]'
+node EP-51 "done"          Done     completed '[]'                EP-50 '[]' '[]' '[]'
+node EP-52 "dropped"       Canceled canceled  '[]'                EP-50 '[]' '[]' '[]'
+g branch epic/ep-50 main; g checkout -q epic/ep-50
+g commit -q --allow-empty -m "EP-51: done"
+g checkout -q main
+rm -f "$WORK/pr-created" "$WORK/pr-body.md"
+rc=$(run "$WORK/t10" --base main EP-50)
+ck "T10 exit" 0 "$rc"
+ck "T10 created" 1 "$(val "$WORK/t10" CREATED)"
+ck_lacks "T10 no OPEN_MEMBERS" "OPEN_MEMBERS" "$WORK/t10"
+ck_lacks "T10 no WARN" "open members" "$WORK/t10.err"
+ck_has "T10 body was written" "- EP-51: done" "$WORK/pr-body.md"
+ck_lacks "T10 no skip line" "skip " "$WORK/pr-body.md"
+
+# T11 — integration-pr.sh by itself (fleet-sequence.sh's call): no skip line unless one is asked for.
+INTEGRATION="$(dirname "$SCRIPT")/integration-pr.sh"
+rm -f "$WORK/pr-created" "$WORK/pr-body.md"
+"$INTEGRATION" epic/ep-30 main EP-32 > "$WORK/t11" 2> "$WORK/t11.err"
+ck "T11 exit" 0 "$?"
+ck_has "T11 body was written" "- EP-32: done" "$WORK/pr-body.md"
+ck_lacks "T11 no skip line" "skip " "$WORK/pr-body.md"
+"$INTEGRATION" --skip > "$WORK/t11b" 2> "$WORK/t11b.err"
+ck "T11b --skip without an id is a usage error" 1 "$?"
+ck_has "T11b usage names the flag" "[--skip <ISSUE-ID>]" "$WORK/t11b.err"
 
 echo "epic-pr.test.sh: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

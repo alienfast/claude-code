@@ -48,6 +48,11 @@ and nothing in the PR flow warns. Keywords: `close/closes/closed/closing`, `fix/
 `references`, `part of`, `related to`, `relates to`, `contributes to`, `toward`), which links without the state change;
 `skip <ID>` / `ignore <ID>`, which suppresses linking.
 
+**The head branch name is a fourth surface, and it needs no keyword.** A PR whose head branch names an issue
+(`epic/<id>`, an issue branch) links it as closing, so merging moves it to the team's merge state whatever the
+description says. `skip <ID>` / `ignore <ID>` in the description overrides that link. Put it on any PR whose head branch
+names an issue that must stay open, such as an epic with members left after the PR; `epic-pr.sh` writes it for that case.
+
 ### PR Guidelines
 
 Summarize the overall change rather than the commits, lead with the business value and technical impact, and give the

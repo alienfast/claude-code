@@ -1,7 +1,7 @@
 #!/bin/bash
 # integration-pr.sh — push an integration branch and open (or find) the one PR that ships it onto its base.
 #
-# Usage: integration-pr.sh <branch> <base> [<ISSUE-ID>...]
+# Usage: integration-pr.sh [--skip <ISSUE-ID>] <branch> <base> [<ISSUE-ID>...]
 #
 # The release shape /fleet-sequence and an epic-scoped fleet share (keeper decision 2026-09-11): work lands on
 # one integration branch as it ships, and a single PR from that branch onto its base carries the lot. This is
@@ -11,9 +11,13 @@
 # is the roster and says so.
 #
 # The body lists every issue ID bare — `<ID>: <title>` — never behind a close verb, because Linear scans PR
-# bodies and would move an issue on merge (standards/git.md § Linear auto-close keywords). The issues are
-# already Ready For Release from their merges; the PR merging changes nothing in Linear. A title that itself
-# names another issue behind a close verb is the one hole this cannot close; /pr-update's checklist catches it.
+# bodies and would move an issue on merge (standards/git.md § Linear auto-close keywords). The listed issues are
+# already Ready For Release from their merges, so merging the PR changes nothing in Linear for them. A title that
+# itself names another issue behind a close verb is the one hole this cannot close; /pr-update's checklist catches it.
+#
+# The issue the head branch names is different: Linear links the PR to it as closing with no keyword in the text, so
+# a merge moves it. --skip <ISSUE-ID> writes `skip <ISSUE-ID>`, which Linear documents as unlinking the PR from that
+# issue, into the body of a PR this run creates; an existing PR's body is never touched.
 #
 # Output (stdout, key=value): PR_URL, PR_NUMBER, CREATED (1 when this run created it), BEHIND (commits on
 # origin/<base> the branch lacks — one catch-up merge — or "?" when the fetch failed). Exit 1 when the branch
@@ -22,7 +26,13 @@
 
 set -eo pipefail
 
-[ $# -ge 2 ] || { echo "usage: integration-pr.sh <branch> <base> [<ISSUE-ID>...]" >&2; exit 1; }
+usage="usage: integration-pr.sh [--skip <ISSUE-ID>] <branch> <base> [<ISSUE-ID>...]"
+skip=""
+if [ "${1:-}" = "--skip" ]; then
+  [ -n "${2:-}" ] || { echo "$usage" >&2; exit 1; }
+  skip="$2"; shift 2
+fi
+[ $# -ge 2 ] || { echo "$usage" >&2; exit 1; }
 branch="$1"; base="$2"; shift 2
 for cmd in git gh jq; do
   command -v "$cmd" >/dev/null 2>&1 || { echo "ERROR: '$cmd' not found on PATH" >&2; exit 1; }
@@ -58,6 +68,7 @@ if [ -z "$line" ]; then
     if [ $# -gt 0 ]; then printf ', carrying these issues in the order they shipped:\n%s\n' "$roster"; else printf '.\n'; fi
     printf '\nEach issue was merged into the branch by its own session after its quality review; this PR carries them together.\n'
     printf 'Title and description are rewritten by `/pr-update`.\n'
+    if [ -n "$skip" ]; then printf '\nskip %s\n' "$skip"; fi
   } > "$body"
   if [ $# -eq 1 ]; then title_line="$1${single_title:+: $single_title}"
   else title_line="$branch: $(printf '%s\n' "$@" | paste -sd, - | sed 's/,/, /g')"; fi
