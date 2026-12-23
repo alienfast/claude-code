@@ -855,6 +855,12 @@ if run "$OUTR" --limit 5 --label specified; then rc=0; else rc=$?; fi
 ck     "rate-limited ancestor batch exits 4 instead of ending chains silently" "4" "$rc"
 ck_has "rate-limited ancestor batch names RATELIMITED" "Linear rate limit (RATELIMITED)" "$OUTR.err"
 rm -f "$FIX/ratelimit-ancestors"
+# An epic-scoped ranking reads the graph first, and its rate limit is the same answer: exit 2 here read as an outage.
+touch "$FIX/ratelimit-all"
+if run "$OUTR" --root TT-27 --label specified; then rc=0; else rc=$?; fi
+ck     "rate-limited epic graph exits 4" "4" "$rc"
+ck_has "rate-limited epic graph names RATELIMITED" "Linear rate limit (RATELIMITED)" "$OUTR.err"
+rm -f "$FIX/ratelimit-all"
 
 echo
 echo "$PASS passed / $FAIL failed"

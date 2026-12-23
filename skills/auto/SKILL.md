@@ -57,9 +57,12 @@ team scope.
   the transitive blockers of any member, non-terminal, cross-team, recomputed at every pick (forwarded to Step 2 as
   `epic:<ID>`, which runs `next-candidates.sh --root <ID>`). It is what `/fleet-launch epic:<ID>` dispatches, with
   `backlog`, which the scope implies. At most
-  one, and it MUST validate: `~/.claude/scripts/epic-graph.sh --ids <ID> >/dev/null` — exit 1 means no such issue or
-  no `epic` label; emit its stderr and STOP. Composes with `pr` and a team scope (which only widens the fetch). Record
-  it as `scope` in the run state (Step 4). When the epic's fleet marker (`tmp/fleet-deadline-<id-lower>.json`) records
+  one, and it MUST validate, once per run: when this run's state file does not already carry the epic as its `scope`,
+  run `~/.claude/scripts/epic-graph.sh --ids <ID> >/dev/null` — exit 1 means no such issue or no `epic` label; emit its
+  stderr and STOP; exit 4 is Linear's rate limit (Error handling's transient rule). Later iterations never repeat it:
+  Step 2's ranking reads the same graph and refuses a bad root itself (exit 1, the same STOP). Composes with `pr` and a
+  team scope (which only widens the fetch). Record it as `scope` in the run state (Step 4). When the epic's fleet
+  marker (`tmp/fleet-deadline-<id-lower>.json`) records
   an integration `branch`, Steps 1 and 3 set a per-issue fork key before each dispatch, so the pick forks from and
   merges into the epic branch by ref while the main checkout stays wherever its human left it.
 - An issue ID selects targeted mode (`/auto BF-123`, `/auto pr BF-123`): ship exactly that issue, skipping Step 2. At

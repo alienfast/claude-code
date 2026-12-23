@@ -47,7 +47,8 @@
 # sense: Linear cuts a connection short without saying so, and the cut is a subtree.
 #
 # Exit codes: 0 success; 1 usage / root not found / root lacks `epic`; 2 a node could not be
-# fetched after retries, or holds more than one page of a connection; 3 missing dependency.
+# fetched after retries, or holds more than one page of a connection; 3 missing dependency;
+# 4 Linear rate limit (RATELIMITED — the account's hourly requests are spent; wait, never retry).
 #
 # Read-only — no Linear writes.
 
@@ -63,7 +64,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --ids) ids_only=1 ;;
     --any-root) any_root=1 ;;
-    -h|--help) sed -n '2,52p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,53p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "ERROR: unknown flag '$1'" >&2; exit 1 ;;
     *)
       if [ -n "$root" ]; then echo "ERROR: exactly one epic id expected (got '$root' and '$1')" >&2; exit 1; fi
@@ -98,55 +99,88 @@ tmpdir=$(mktemp -d)
 trap 'rm -rf "$tmpdir"' EXIT
 
 # Linear answers a connection 50 nodes at a time unless asked for more, and marks nothing when it cuts one short: an epic's 51st child left the graph with
-# every issue under it. Every connection carries its page marker, which fetch_node reads. Only children asks for the API's largest page: Linear charges a
+# every issue under it. Every connection carries its page marker, which store_node reads. Only children asks for the API's largest page: Linear charges a
 # page by its size whether or not rows fill it, and children is the connection that has outgrown the default (linear skill gotcha 25 has the measurement).
 CHILD_PAGE=250
-Q='query($id:String!){issue(id:$id){identifier title state{name type} team{key} labels{pageInfo{hasNextPage} nodes{name}} parent{identifier} children(first:'"$CHILD_PAGE"'){pageInfo{hasNextPage} nodes{identifier}} relations{pageInfo{hasNextPage} nodes{type relatedIssue{identifier}}} inverseRelations{pageInfo{hasNextPage} nodes{type issue{identifier}}}}}'
+NODE='{identifier title state{name type} team{key} labels{pageInfo{hasNextPage} nodes{name}} parent{identifier} children(first:'"$CHILD_PAGE"'){pageInfo{hasNextPage} nodes{identifier}} relations{pageInfo{hasNextPage} nodes{type relatedIssue{identifier}}} inverseRelations{pageInfo{hasNextPage} nodes{type issue{identifier}}}}'
+Q='query($id:String!){issue(id:$id)'"$NODE"'}'
+# Nodes per request. Linear counts requests, not issues, against the 2,500 an hour every session on the machine shares, and an epic's walk re-reads its shipped
+# members: at one request a node, a graph that cost 139 requests, re-read by six waiting sessions, spent the hour (2026-12-23). A query over 10,000 points is refused and a node
+# costs 341, so 29 fit.
+BATCH=25
 
-# fetch_node <ID> — writes the normalized node to $tmpdir/n.<ID>.json, or touches missing.<ID> /
-# fail.<ID>. A missing issue answers with linear-cli's own error envelope (`Entity not found`,
-# exit 2), distinct from the `{"errors":…}` GraphQL envelope and from an empty rate-limited
-# response, so it is recognized on the first attempt and never retried. A node with a further
-# page of any connection also gets paged.<ID> naming them, beside its node file: whether that is
-# fatal depends on how the node was reached, which check_fetched knows.
+# linear-cli puts its error envelope on STDERR and leaves stdout empty, so every fetch keeps both (linear skill gotcha 26). Only stderr is asked: an answer
+# carries issue titles, and one can quote these words.
+ratelimited_in() { grep -q -e '"RATELIMITED"' -e 'Rate limit exceeded' "$1" 2>/dev/null; }
+
+# store_node <ID> — normalizes the raw issue object on stdin into $tmpdir/n.<ID>.json, or touches fail.<ID>. A node with a further page of any connection
+# also gets paged.<ID> naming them, beside its node file: whether that is fatal depends on how the node was reached, which check_fetched knows.
+store_node() {
+  local id="$1" raw paged
+  raw=$(cat)
+  paged=$(printf '%s' "$raw" | jq -r '
+    . as $i
+    | ["labels", "children", "relations", "inverseRelations"]
+    | map(select($i[.].pageInfo.hasNextPage == true))
+    | join(", ")' 2>/dev/null) || paged=""
+  if [ -n "$paged" ]; then printf '%s\n' "$paged" > "$tmpdir/paged.$id"; fi
+  # A normalization failure is a fetch failure: an empty node file would read as a labelless,
+  # childless issue and silently narrow the graph.
+  if ! printf '%s' "$raw" | jq -c --argjson tn "$TERMINAL_NAMES" --argjson tt "$TERMINAL_TYPES" '
+    {identifier, title,
+     state: (.state.name // "?"), state_type: (.state.type // "?"),
+     team: (.team.key // "?"),
+     labels: ((.labels.nodes // []) | map(.name)),
+     parent: (.parent.identifier // null),
+     children: ((.children.nodes // []) | map(.identifier)),
+     blockers: [ (.inverseRelations.nodes // [])[] | select(.type == "blocks" and .issue != null) | .issue.identifier ],
+     blocks:   [ (.relations.nodes // [])[] | select(.type == "blocks" and .relatedIssue != null) | .relatedIssue.identifier ],
+     related: ([ (.relations.nodes // [])[] | select(.type == "related" and .relatedIssue != null) | .relatedIssue.identifier ]
+               + [ (.inverseRelations.nodes // [])[] | select(.type == "related" and .issue != null) | .issue.identifier ] | unique)}
+    | . + {terminal: ((.state_type as $st | ($tt | index($st)) != null)
+                      or ((.state | ascii_downcase) as $sn | (($tn | map(ascii_downcase)) | index($sn)) != null))}
+  ' > "$tmpdir/n.$id.json.tmp" 2>/dev/null; then
+    : > "$tmpdir/fail.$id"
+    return 0
+  fi
+  mv "$tmpdir/n.$id.json.tmp" "$tmpdir/n.$id.json"
+}
+
+# fetch_batch <ID>... — one request for up to $BATCH nodes. It stores what the answer holds and leaves the rest to fetch_node: one missing issue empties the
+# whole answer (`Entity not found`), and a change in how Linear prices a query would refuse the batch and no single node.
+fetch_batch() {
+  local id i=0 decl="" body="" raw="$tmpdir/batch.$1" args=()
+  for id in "$@"; do
+    decl="$decl\$i$i:String!,"
+    body="$body n$i:issue(id:\$i$i)$NODE"
+    args+=(-v "i$i=$id")
+    i=$((i + 1))
+  done
+  linear-cli api query -q -o json "${args[@]}" "query(${decl%,}){$body}" > "$raw" 2> "$raw.err" || true
+  if ratelimited_in "$raw.err"; then : > "$tmpdir/ratelimited"; return 0; fi
+  i=0
+  for id in "$@"; do
+    if jq -e --arg n "n$i" '.data[$n] != null' "$raw" >/dev/null 2>&1; then
+      jq -c --arg n "n$i" '.data[$n]' "$raw" | store_node "$id"
+    fi
+    i=$((i + 1))
+  done
+}
+
+# fetch_node <ID> — one request for one node: stores it, or touches missing.<ID> / fail.<ID>. A missing issue answers with linear-cli's own error envelope
+# (`Entity not found`, exit 2), distinct from the `{"errors":…}` GraphQL envelope, so it is recognized on the first attempt and never retried; neither is a
+# rate-limited answer, which no 2-second wait outlasts.
 fetch_node() {
-  local id="$1" out attempt paged
-  # Phase 2 re-offers every node phase 1 fetched; the node file is the proof it was read whole.
-  [ -e "$tmpdir/n.$id.json" ] && return 0
+  local id="$1" attempt raw="$tmpdir/one.$1"
   for attempt in 1 2 3; do
-    out=$(linear-cli api query -q -o json -v id="$id" "$Q" 2>/dev/null) || true
-    if printf '%s' "$out" | grep -q 'Entity not found'; then
-      : > "$tmpdir/missing.$id"
+    linear-cli api query -q -o json -v id="$id" "$Q" > "$raw" 2> "$raw.err" || true
+    if ratelimited_in "$raw.err"; then : > "$tmpdir/ratelimited"; return 0; fi
+    if jq -e '.data.issue != null' "$raw" >/dev/null 2>&1; then
+      jq -c '.data.issue' "$raw" | store_node "$id"
       return 0
     fi
-    if [ -n "$out" ] && printf '%s' "$out" | jq -e '.data.issue != null' >/dev/null 2>&1; then
-      paged=$(printf '%s' "$out" | jq -r '
-        .data.issue as $i
-        | ["labels", "children", "relations", "inverseRelations"]
-        | map(select($i[.].pageInfo.hasNextPage == true))
-        | join(", ")' 2>/dev/null) || paged=""
-      if [ -n "$paged" ]; then printf '%s\n' "$paged" > "$tmpdir/paged.$id"; fi
-      # A normalization failure is a fetch failure: an empty node file would read as a labelless,
-      # childless issue and silently narrow the graph.
-      if ! printf '%s' "$out" | jq -c --argjson tn "$TERMINAL_NAMES" --argjson tt "$TERMINAL_TYPES" '
-        .data.issue
-        | {identifier, title,
-           state: (.state.name // "?"), state_type: (.state.type // "?"),
-           team: (.team.key // "?"),
-           labels: ((.labels.nodes // []) | map(.name)),
-           parent: (.parent.identifier // null),
-           children: ((.children.nodes // []) | map(.identifier)),
-           blockers: [ (.inverseRelations.nodes // [])[] | select(.type == "blocks" and .issue != null) | .issue.identifier ],
-           blocks:   [ (.relations.nodes // [])[] | select(.type == "blocks" and .relatedIssue != null) | .relatedIssue.identifier ],
-           related: ([ (.relations.nodes // [])[] | select(.type == "related" and .relatedIssue != null) | .relatedIssue.identifier ]
-                     + [ (.inverseRelations.nodes // [])[] | select(.type == "related" and .issue != null) | .issue.identifier ] | unique)}
-        | . + {terminal: ((.state_type as $st | ($tt | index($st)) != null)
-                          or ((.state | ascii_downcase) as $sn | (($tn | map(ascii_downcase)) | index($sn)) != null))}
-      ' > "$tmpdir/n.$id.json.tmp" 2>/dev/null; then
-        : > "$tmpdir/fail.$id"
-        return 0
-      fi
-      mv "$tmpdir/n.$id.json.tmp" "$tmpdir/n.$id.json"
+    if grep -q 'Entity not found' "$raw" "$raw.err"; then
+      : > "$tmpdir/missing.$id"
       return 0
     fi
     [ "$attempt" -lt 3 ] && sleep 2
@@ -159,7 +193,7 @@ fetch_node() {
 check_fetched() {
   local id="$1" kind="$2"
   if [ -e "$tmpdir/fail.$id" ]; then
-    echo "ERROR: could not fetch $id (reached as $kind) after retries — refusing to print a partial graph (auth? network? rate limit?)" >&2
+    echo "ERROR: could not fetch $id (reached as $kind) after retries — refusing to print a partial graph (auth? network?)" >&2
     exit 2
   fi
   if [ -e "$tmpdir/missing.$id" ]; then
@@ -177,16 +211,38 @@ check_fetched() {
   fi
 }
 
-# fetch_level — one parallel fetch per BFS level over $tmpdir/level ("ID<TAB>kind" lines).
+ratelimit_check() {
+  [ -e "$tmpdir/ratelimited" ] || return 0
+  echo "ERROR: Linear rate limit (RATELIMITED) — the account's per-user request window is spent (2,500/hour on an API key, shared by every session on this machine). Nothing here is wrong: wait for the window and rerun." >&2
+  exit 4
+}
+
+# fetch_level — reads every node of a BFS level ($tmpdir/level, "ID<TAB>kind" lines) in parallel batches, then singly whatever no batch answered.
 fetch_level() {
-  local id kind p
-  pids=()
+  local id kind p i todo=() rest=()
   while IFS=$'\t' read -r id kind; do
-    [ -n "$id" ] || continue
+    # Phase 2 re-offers every node phase 1 fetched; the node file is the proof it was read whole.
+    if [ -n "$id" ] && [ ! -e "$tmpdir/n.$id.json" ]; then todo+=("$id"); fi
+  done < "$tmpdir/level"
+  pids=()
+  if [ "${#todo[@]}" -gt 1 ]; then
+    for ((i = 0; i < ${#todo[@]}; i += BATCH)); do
+      fetch_batch "${todo[@]:i:BATCH}" &
+      pids+=($!)
+    done
+    for p in "${pids[@]}"; do wait "$p" || true; done
+    ratelimit_check
+  fi
+  for id in "${todo[@]}"; do
+    if [ ! -e "$tmpdir/n.$id.json" ] && [ ! -e "$tmpdir/fail.$id" ]; then rest+=("$id"); fi
+  done
+  pids=()
+  for id in "${rest[@]}"; do
     fetch_node "$id" &
     pids+=($!)
-  done < "$tmpdir/level"
+  done
   for p in "${pids[@]}"; do wait "$p" || true; done
+  ratelimit_check
 }
 
 # enqueue <ID> <kind> — first sighting wins; later sightings of the same node are ignored.
