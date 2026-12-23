@@ -34,6 +34,8 @@
 #   4 — `pnpm check` failed in the recovered worktree, either before the work commit or on the
 #       tree finish-merge.sh merged with the source (its exit 5, gated here and never
 #       surfaced). State preserved; fix and re-run.
+#   6 — another merge holds the turn on the source branch. The recovered work is committed and checked; run
+#       `merge-turn.sh wait <repo>/.claude/worktrees/<id>-recovered` in the background, then re-run the same line.
 #
 # No *.test.sh drives this script. Test it by executing it against a throwaway repo (extensions.worktreeConfig on, a
 # committed worktree under .claude/worktrees/) with `pnpm` stubbed on PATH; a stub `check` that commits to the source
@@ -384,6 +386,8 @@ merge_msg_file="$rec_abs/tmp/git-merge-msg-${issue_lower}-recovered.md"
 printf 'Merge %s\n' "$issue_upper" > "$merge_msg_file"
 
 echo "Merging recovered work into $source_branch ..." >&2
+# A turn the corrupted original took before it was hijacked would hold its own recovery: that worktree never lands.
+"$SCRIPT_DIR/merge-turn.sh" release "$wt_dir" >&2 || true
 # The output still goes to stderr; the copy is read for finish-merge's CLEANUP-FAILED: and NO-CODE: lines, which exit 0 can carry.
 fm_out=$(mktemp)
 # finish-merge exits 5 (MERGED-SOURCE) after merging a moved source into the branch, leaving the merged tree for the
@@ -393,6 +397,7 @@ while :; do
   if ! gate_head_tree; then
     echo "ERROR: pnpm check FAILED on the recovered branch's tree (merged with $source_branch). Not merging." >&2
     echo "  Fix in '$rec_wt' and commit, then re-run /finish recovery." >&2
+    "$SCRIPT_DIR/merge-turn.sh" release "$rec_abs" >&2 || true
     rm -f "$fm_out"
     exit 4
   fi

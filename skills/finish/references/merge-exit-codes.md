@@ -1,9 +1,21 @@
-# `finish-merge.sh` exit codes 1, 2, 3 and 5
+# `finish-merge.sh` exit codes 1, 2, 3, 5 and 6
 
 Step 9 of [`/finish`](../SKILL.md) (`ACTION=merge`) reads this file when `finish-merge.sh` exits non-zero; exit 0 is
 handled in SKILL.md. Every re-invocation below is the same Step 9 line, run from `<REPO_ROOT>`: the script re-acquires
 the lock, re-verifies the worktree branch against source's current tip and converges
 ([`standards/git-worktrees.md`](../../../standards/git-worktrees.md) § `/finish merge` between worktrees).
+
+## Your turn on the source branch
+
+An exit 2 or 5 because source moved also holds the next turn on `<SOURCE_BRANCH>`: the script prints `TURN:`, and every
+other merge into that branch waits (their exit 6) while this session checks the combined tree, so the next run lands
+instead of finding source moved again. The turn ends when the merge lands, when this session or its worktree goes, or
+after 45 minutes. It holds siblings up, so go straight to the check, and **every stop short of the landing gives it up
+first**, before the terminal tag:
+
+```bash
+~/.claude/scripts/merge-turn.sh release '<WT_DIR>'
+```
 
 ## The merged tree's install
 
@@ -87,7 +99,7 @@ never empty and never self-interpreting.
   `git -C '<WT_DIR>' add <files> && git -C '<WT_DIR>' commit -m 'Regenerate merged artifacts'` and re-invoke the Step 9
   line. **Auto mode:** if the project documents no regeneration command, do not guess — stop with
   `BLOCKED-ON-REVIEW: <ISSUE-ID> — merge=ours driver dropped <SOURCE_BRANCH>'s generated hunks (<files>); regeneration
-  needs a human. Worktree preserved.`
+  needs a human. Worktree preserved.` (after the release above).
 
 **A regeneration that changes nothing is a satisfied remedy, not a spent one — and for a schema dump it is not evidence
 either.** "Nothing to commit" means the merged tree already regenerates to what it carries, so return to the measurement
@@ -119,14 +131,14 @@ untouched and clean. Conflicted files are listed on stderr as worktree-relative 
    files mid-merge as dangerous and denies it, while `Edit` inside the entered worktree never reaches it. A denial of one
    of those shortcuts is a denial of the shortcut, not of this step — switch to `Edit` and continue; it is not a
    `BLOCKED-ON-REVIEW`. Ask the user only when the right answer is genuinely ambiguous. **Auto mode:** when genuinely
-   ambiguous, do not guess — run `git -C '<WT_DIR>' merge --abort` and stop with
+   ambiguous, do not guess — run `git -C '<WT_DIR>' merge --abort`, release the turn, and stop with
    `BLOCKED-ON-REVIEW: <ISSUE-ID> — merge conflict needs a human (<files>). Worktree preserved.`
 2. `git -C '<WT_DIR>' add <resolved-files>`
 3. § The merged tree's install, then `pnpm check` from `<WT_DIR>` — green before committing. Red means the resolution
    introduced a regression: do not commit and do not re-invoke. Surface the failing output and let the user choose
    between fixing the resolution, aborting the merge (`git -C '<WT_DIR>' merge --abort`), or escalating to architect;
-   the mid-merge state stays in the worktree for inspection. **Auto mode:** run `git -C '<WT_DIR>' merge --abort` and
-   stop with `BLOCKED-ON-REVIEW: <ISSUE-ID> — conflict resolution broke pnpm check; merge aborted, worktree preserved for a human.`
+   the mid-merge state stays in the worktree for inspection. **Auto mode:** run `git -C '<WT_DIR>' merge --abort`,
+   release the turn, and stop with `BLOCKED-ON-REVIEW: <ISSUE-ID> — conflict resolution broke pnpm check; merge aborted, worktree preserved for a human.`
 4. `git -C '<WT_DIR>' commit -F '<WT_DIR>/tmp/git-merge-msg-<issue-id-lowercased>.md'` — the prepared merge message.
 5. Re-invoke the Step 9 line. It re-acquires the lock and fast-forwards the main checkout, then removes the worktree and
    branch. If source advanced during the resolution it re-merges the new delta, which may return **5** (gate the newly
@@ -144,9 +156,36 @@ in parallel without a `blocks` edge (`standards/issue-spec.md` § Certification 
 
 1. § The merged tree's install, then `pnpm check` from `<WT_DIR>`.
 2. **Green** → re-invoke the Step 9 line. The re-run finds the worktree branch already containing source and finalizes —
-   or returns **5** or **2** again if source advanced meanwhile; repeat.
+   or returns **5** or **2** again if source advanced anyway (a commit made on it directly, or a check that outlasted
+   the turn); repeat.
 3. **Red** → the merge, not this issue's own change, broke the tree. Fix it in the worktree and commit (Step 6's bounds
-   apply — **auto mode:** at most **2** fix delegations), then re-invoke. Still red → **auto mode:** stop with
+   apply — **auto mode:** at most **2** fix delegations), then re-invoke. Still red → **auto mode:** release the turn and stop with
    `BLOCKED-ON-REVIEW: <ISSUE-ID> — merged tree fails pnpm check after merging <SOURCE_BRANCH>; worktree preserved.`
-   Interactive: surface the failing output and let the user decide. Never finalize around a red gate and never revert
+   Interactive: release the turn, surface the failing output and let the user decide. Never finalize around a red gate and never revert
    the merge commit — the source delta must land together with this issue's.
+
+## 6 — `WAITING-TURN:` — another merge lands first
+
+Another issue's merge was refused because `<SOURCE_BRANCH>` had moved, and its session is checking the combined tree; or
+it stands ahead in the line for the same reason. Nothing was merged, the lock is released, and this issue has its place:
+the order is the order in which merges asked. Landing now would make that session's check worthless, which is what the
+turn prevents (2026-12-23: one issue was refused three times over 44 minutes, and eight refusals across five ships cost
+105 minutes of repeated checks).
+
+1. Run the wait with `run_in_background: true` and end the turn, as for a backgrounded `pnpm check` (a self-paced loop
+   arms its usual fallback wakeup). It holds no lock, and it keeps the place alive: ten minutes without it and the place
+   lapses.
+
+   ```bash
+   ~/.claude/scripts/merge-turn.sh wait '<WT_DIR>'
+   ```
+
+2. It returns 0 → re-invoke the Step 9 line at once. Source has moved, so expect **5**: that is this issue's one refusal,
+   and it now holds the turn itself. No `pnpm check` runs before the re-invocation, since the tree it would check is not
+   the one that lands.
+3. It returns 1 → the worktree or the session it belongs to is gone; surface its line and stop on
+   `BLOCKED-ON-REVIEW: <ISSUE-ID> — <that line>`.
+
+This is a wait, not a block: emit no terminal tag, post no comment, and never land around it by other means.
+`~/.claude/scripts/merge-turn.sh list '<REPO_ROOT>'` shows the line, for a user who asks what it waits for. A turn whose
+session has died frees itself, so never release another worktree's.

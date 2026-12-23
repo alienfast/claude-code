@@ -115,6 +115,7 @@
       "Bash(~/.claude/scripts/linear-post.sh description *)",
       "Bash(~/.claude/scripts/linear-stdin.sh *)",
       "Bash(~/.claude/scripts/mark-ready-for-release.sh:*)",
+      "Bash(~/.claude/scripts/merge-turn.sh:*)",
       "Bash(~/.claude/scripts/next-candidates.sh)",
       "Bash(~/.claude/scripts/reap-worktrees.sh list *)",
       "Bash(~/.claude/scripts/suite-baseline-cache.sh:*)",

@@ -29,12 +29,15 @@
 #     second fake HOME without merge-queue.sh (run_fm_home).
 #   • `gh` is a stub on PATH for the whole suite, so no case can reach the real one. It answers $ROOT/gh.json, fails
 #     when that is absent, and logs each call to $ROOT/gh.log.
+#   • Merge turns (cases 21 on) are held by sessions, so the suite drops the identity of the session running it and each
+#     case names its own: `as <id>` presents a job dir whose state.json the case writes, `as -` presents none.
 
 set -uo pipefail
 
 # Inherited overrides would silently change what the cases prove: the lock sentinel skips the re-exec,
 # the identity skip disables a gate, and the guard skip turns every discard case green.
 unset _FINISH_MERGE_LOCK_PID _WITH_REPO_LOCK_HELD _WT_SKIP_IDENTITY_CHECK _FM_SKIP_OURS_GUARD
+unset CLAUDE_JOB_DIR CLAUDE_CODE_SESSION_ID CLAUDE_SESSION_ID CLAUDE_HARNESS_PID MERGE_TURN_GATE_SECS MERGE_TURN_WAIT_SECS
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FM="$DIR/finish-merge.sh"
@@ -309,6 +312,7 @@ ck_eq "the printed remedy clears the leftover" GONE "$([ -d "$WT" ] && echo PRES
 # early when that file is absent.
 FAKE_HOME="$ROOT/home"
 mkdir -p "$FAKE_HOME/.claude/scripts"
+ln -s "$DIR/../lib" "$FAKE_HOME/.claude/lib"
 for f in "$DIR"/*; do
   [ "$(basename "$f")" = merge-queue.sh ] || ln -s "$f" "$FAKE_HOME/.claude/scripts/$(basename "$f")"
 done
@@ -481,10 +485,10 @@ mk_int() { # mk_int <name> <integration-branch> — mk_repo with `source` rename
   wt_commit feat.txt f1
   SRC="$2"
   git -C "$R" branch -q -m source "$SRC"
-  rm -f "$ROOT/gh.log" "$ROOT/gh.json" "$ROOT/gh.sleep"
+  rm -f "$GH_STUB_DIR/gh.log" "$GH_STUB_DIR/gh.json" "$GH_STUB_DIR/gh.sleep"
 }
-gh_answers() { printf '%s\n' "$1" > "$ROOT/gh.json"; }
-gh_calls() { if [ -f "$ROOT/gh.log" ]; then grep -c . "$ROOT/gh.log"; else echo 0; fi; }
+gh_answers() { printf '%s\n' "$1" > "$GH_STUB_DIR/gh.json"; }
+gh_calls() { if [ -f "$GH_STUB_DIR/gh.log" ]; then grep -c . "$GH_STUB_DIR/gh.log"; else echo 0; fi; }
 tips() { git -C "$R" rev-parse "$SRC" bf-t HEAD | paste -sd' ' -; }
 
 for int in epic/e-1 seq/s-1; do
@@ -500,7 +504,7 @@ for int in epic/e-1 seq/s-1; do
   ck_eq "$int: main checkout still on main and clean" "main:" "$(git -C "$R" branch --show-current):$(git -C "$R" status --porcelain)"
   ck_eq "$int: no orig ref written" "" "$(git -C "$R" for-each-ref refs/finish-merge)"
   ck_eq "$int: gh asked once, about this head, from the main checkout" \
-    "$(cd "$R" && pwd -P) :: pr list --head $int --state all --json number,state" "$(cat "$ROOT/gh.log")"
+    "$(cd "$R" && pwd -P) :: pr list --head $int --state all --json number,state" "$(cat "$GH_STUB_DIR/gh.log")"
   run_fm
   ck_eq "$int: a re-run refuses the same way" 1 "$RC"
   ck_absent "$int: the lock was released" "waiting for" "$OUT"
@@ -511,7 +515,7 @@ mk_int c17b epic/e-1
 gh_answers '[{"number":12,"state":"MERGED"}]'
 OUT=$( (cd "$WT" && "$FM" "$WT" "$SRC" bf-t "$MSG") 2>&1 ); RC=$?
 ck_eq "exit 1" 1 "$RC"
-ck "gh ran in the main checkout" "^$(cd "$R" && pwd -P) :: pr list" "$(cat "$ROOT/gh.log")"
+ck "gh ran in the main checkout" "^$(cd "$R" && pwd -P) :: pr list" "$(cat "$GH_STUB_DIR/gh.log")"
 
 echo "=== case 18: merged plus open, none, and only closed — the merge proceeds silently ==="
 n=0
@@ -542,14 +546,19 @@ for answer in FAIL 'not json' '{"message":"Bad credentials"}'; do
   ck_eq "$answer: lands" 0 "$RC"
 done
 
-echo "=== case 19b: gh hanging — stopped at the bound, warned, and the merge proceeds ==="
-mk_int c19b epic/e-1
-: > "$ROOT/gh.sleep"
-started=$SECONDS
-run_fm
-ck_eq "exit 5" 5 "$RC"
-ck "warns" "WARN: could not read the PR state of epic/e-1" "$OUT"
-ck_eq "well inside the stub's 60s sleep" yes "$([ $((SECONDS - started)) -lt 45 ] && echo yes || echo "no, $((SECONDS - started))s")"
+# This one waits out the 15-second bound, so it runs beside the cases after it, on a gh stub of its own, and is reported at the end.
+(
+  export GH_STUB_DIR="$ROOT/hang"; mkdir -p "$GH_STUB_DIR"; pass=0; fail=0
+  echo "=== case 19b: gh hanging — stopped at the bound, warned, and the merge proceeds ==="
+  mk_int c19b epic/e-1
+  : > "$GH_STUB_DIR/gh.sleep"
+  started=$SECONDS
+  run_fm
+  ck_eq "exit 5" 5 "$RC"
+  ck "warns" "WARN: could not read the PR state of epic/e-1" "$OUT"
+  ck_eq "well inside the stub's 60s sleep" yes "$([ $((SECONDS - started)) -lt 45 ] && echo yes || echo "no, $((SECONDS - started))s")"
+  echo "$pass $fail" > "$GH_STUB_DIR/tally"
+) > "$ROOT/c19b.out" 2>&1 & hanging=$!
 
 echo "=== case 20: a source branch outside epic/* and seq/* — gh is not called, whatever it would answer ==="
 n=0
@@ -561,6 +570,217 @@ for plain in source feature/epic/x epics/x sequence; do
   ck_eq "$plain: exit 5" 5 "$RC"
   ck_eq "$plain: gh not called" 0 "$(gh_calls)"
 done
+
+# ---- merge turns (lib/merge-turn.sh) ----
+# Several worktrees on one repo, each driven as its own session. A worktree is named for its issue: branch bf-<n>, file
+# <n>.txt, session job-<n>.
+JOBS="$HOME/.claude/jobs"
+TURN="$DIR/merge-turn.sh"
+# With no identity in the environment the harness pid is found by walking ps, which would find the session running this
+# suite; a ps that answers nothing is a process tree with no session in it.
+mkdir -p "$ROOT/nops" && printf '#!/bin/bash\nexit 1\n' > "$ROOT/nops/ps" && chmod +x "$ROOT/nops/ps"
+session() { mkdir -p "$JOBS/job-$1"; printf '{"state":"%s"}\n' "$2" > "$JOBS/job-$1/state.json"; }   # <n> <state>
+as() { # as <n|-> <command...> — run in the repo as that session, or as no session at all
+  local who="$1"; shift
+  if [ "$who" = - ]; then (cd "$R" && PATH="$ROOT/nops:$PATH" "$@")
+  else (cd "$R" && CLAUDE_JOB_DIR="$JOBS/job-$who" "$@"); fi
+}
+mk_line() { # mk_line <repo> <n>... — one worktree per <n>, all ready to merge, source one commit ahead of each
+  local n; mk_repo "$1"; shift
+  for n in "$@"; do add_ready "$n"; done
+  src_commit "src.txt" moved
+}
+add_ready() { # <n>
+  git -C "$R" worktree add -q -b "bf-$1" "$R/../$1" source
+  echo "$1" > "$R/../$1/$1.txt"; git -C "$R/../$1" add -A; git -C "$R/../$1" commit -qm "$1 work"
+  session "$1" working
+}
+land() { # land <n> [as] [source] — sets RC and OUT
+  OUT=$( as "${2:-$1}" "$FM" "$R/../$1" "${3:-source}" "bf-$1" "$MSG" 2>&1 ); RC=$?
+}
+record() { printf '%s/.git/worktrees/%s/finish-merge-turn' "$R" "$1"; }
+age_turn() { # <n> <seconds> — as if the turn's last stamp were that old
+  sed "s/^since=.*/since=$(( $(date +%s) - $2 ))/" "$(record "$1")" > "$ROOT/aged" && cp "$ROOT/aged" "$(record "$1")"
+}
+has() { git -C "$R" cat-file -e "source:$1.txt" 2>/dev/null && echo yes || echo no; }
+
+echo "=== case 21: a merge refused because source moved lands next — a sibling that asks meanwhile waits and is told for whom ==="
+mk_line c21 x y
+land x
+ck_eq "x is refused: exit 5" 5 "$RC"
+ck "and told it holds the turn" "TURN: X lands next on source" "$OUT"
+tip=$(git -C "$R" rev-parse source); ybefore=$(git -C "$R" rev-parse bf-y)
+land y
+ck_eq "y waits: exit 6" 6 "$RC"
+ck "y is told which issue it waits for" "WAITING-TURN: Y waits for X to land on source" "$OUT"
+ck "and how to wait" "merge-turn.sh wait '" "$OUT"
+ck_eq "source did not move" "$tip" "$(git -C "$R" rev-parse source)"
+ck_eq "nothing was merged into y's branch" "$ybefore" "$(git -C "$R" rev-parse bf-y)"
+land y
+ck_eq "asking again does not get y in" 6 "$RC"
+land x
+ck_eq "x lands on its next ask: exit 0" 0 "$RC"
+land y
+ck_eq "y then takes in x's landing and is gated on the combination: exit 5" 5 "$RC"
+ck_eq "with x's code in the tree y checks" x "$(cat "$R/../y/x.txt" 2>/dev/null)"
+ck_eq "and not yet landed" no "$(has y)"
+land y
+ck_eq "y lands: exit 0" 0 "$RC"
+ck_eq "both are on source" "yes yes" "$(has x) $(has y)"
+
+echo "=== case 21b: a sibling that needs no catch-up waits too — landing it would move source under the holder's check ==="
+mk_line c21b x
+git -C "$R" worktree add -q -b bf-y "$R/../y" source
+echo y > "$R/../y/y.txt"; git -C "$R/../y" add -A; git -C "$R/../y" commit -qm "y work"; session y working
+land x; land y
+ck_eq "exit 6" 6 "$RC"
+ck_eq "y did not land" no "$(has y)"
+
+echo "=== case 22: three ready together land in the order they asked, each refused once ==="
+mk_line c22 x y z
+land x; ck_eq "x refused" 5 "$RC"
+land y; ck_eq "y waits" 6 "$RC"
+land z; ck_eq "z waits" 6 "$RC"
+ck "z waits for the head of the line" "Z waits for X" "$OUT"
+land x; ck_eq "x lands after one refusal" 0 "$RC"
+land z; ck_eq "z asks first, and still waits" 6 "$RC"
+ck "for y, whose place is ahead" "Z waits for Y to land on source — it is next in the line" "$OUT"
+land y; ck_eq "y refused once" 5 "$RC"
+land z; ck_eq "z waits while y checks" 6 "$RC"
+land y; ck_eq "y lands after one refusal" 0 "$RC"
+land z; ck_eq "z refused once" 5 "$RC"
+land z; ck_eq "z lands after one refusal" 0 "$RC"
+ck_eq "landing order" "x y z" "$(git -C "$R" log --reverse --format=%s source | sed -n 's/ work$//p' | grep -v source | tr '\n' ' ' | sed 's/ $//')"
+
+echo "=== case 23: a turn ends with its worktree ==="
+mk_line c23 x y
+land x; land y; ck_eq "y waits" 6 "$RC"
+git -C "$R" worktree remove --force "$R/../x"
+land y; ck_eq "x's worktree removed: y goes on" 5 "$RC"
+land y; ck_eq "and lands" 0 "$RC"
+
+echo "=== case 23b: a turn ends with its session, and the session that comes back starts again at the end ==="
+mk_line c23b x y
+land x; land y; ck_eq "y waits" 6 "$RC"
+# The daemon writes `done` at the end of every turn, so a session whose turn ended on its backgrounded check rests in it.
+printf '{"state":"done","inFlight":{"tasks":1,"kinds":["local_bash"]}}\n' > "$JOBS/job-x/state.json"
+land y; ck_eq "x's turn ended with its check still running: y waits" 6 "$RC"
+session x stopped
+land y; ck_eq "x's session stopped: y goes on" 5 "$RC"
+session x working
+land x; ck_eq "x resumed: now it waits" 6 "$RC"
+ck "for y" "X waits for Y" "$OUT"
+land y; ck_eq "y lands" 0 "$RC"
+
+echo "=== case 23c: a session with no job dir is judged by its process ==="
+mk_line c23c x y
+sleep 300 & holder=$!
+OUT=$( (cd "$R" && CLAUDE_CODE_SESSION_ID=interactive CLAUDE_HARNESS_PID=$holder "$FM" "$R/../x" source bf-x "$MSG") 2>&1 ); RC=$?
+ck_eq "x refused" 5 "$RC"
+ck_eq "the record names the process" "pid=$holder" "$(grep '^pid=' "$(record x)")"
+kill "$holder"; wait "$holder" 2>/dev/null
+land y; ck_eq "its process is gone: y goes on" 5 "$RC"
+
+echo "=== case 23d: a turn ends after its limit, which outlasts the longest check and wait measured ==="
+mk_line c23d x y
+land x
+age_turn x 1500; land y; ck_eq "25 minutes in, y still waits" 6 "$RC"
+age_turn x 2760; land y; ck_eq "46 minutes in, y goes on" 5 "$RC"
+land x; ck_eq "x is late, so it waits" 6 "$RC"
+land y; ck_eq "y lands" 0 "$RC"
+mk_line c23d2 x
+land x; age_turn x 2760; land x
+ck_eq "late with nobody waiting costs nothing" 0 "$RC"
+
+echo "=== case 23e: a holder that stops short of landing holds nobody ==="
+mk_line c23e x y
+land x; echo dirt >> "$R/../x/x.txt"
+land x; ck_eq "x fails a precondition: exit 1" 1 "$RC"
+land y; ck_eq "y goes on" 5 "$RC"
+mk_line c23e2 x y
+land x; as x "$TURN" release "$R/../x" >/dev/null
+land y; ck_eq "x released its turn (a red combined tree): y goes on" 5 "$RC"
+
+echo "=== case 24: a turn holds only its own source branch ==="
+mk_line c24 x y
+git -C "$R" branch -q other bf-y~1
+land x
+land y y other
+ck_eq "a merge into another branch lands" 0 "$RC"
+ck_eq "on that branch" y "$(git -C "$R" show other:y.txt)"
+
+echo "=== case 25: waiting holds no lock, returns when the turn comes, and ends with its session ==="
+mk_line c25 x y z
+land x; land y
+MERGE_TURN_POLL_SECS=1 as y "$TURN" wait "$R/../y" > "$ROOT/wait.out" 2>&1 & waiter=$!
+sleep 2
+ck_eq "still waiting while x checks" yes "$(kill -0 "$waiter" 2>/dev/null && echo yes || echo no)"
+age_turn y 500; sleep 2
+ck_eq "each look renews the place" yes "$([ $(( $(date +%s) - $(sed -n 's/^since=//p' "$(record y)") )) -lt 60 ] && echo yes || echo no)"
+land x; ck_eq "x lands past the waiter: exit 0" 0 "$RC"
+wait "$waiter"; ck_eq "the wait returns 0" 0 $?
+ck "having named x" "Y waits for X to land on source" "$(cat "$ROOT/wait.out")"
+ck "and called y" "Y lands next on source — re-run the merge" "$(cat "$ROOT/wait.out")"
+land z; ck_eq "a new arrival waits for the one called" 6 "$RC"
+session y stopped
+OUT=$(as y "$TURN" wait "$R/../y" 2>&1); ck_eq "a wait whose session ended: exit 1" 1 $?
+ck "says so" "the session waiting for Y has ended" "$OUT"
+session y working; age_turn y 660
+land z; ck_eq "called and silent past ten minutes: the next in line goes on" 5 "$RC"
+OUT=$(as z "$TURN" wait "$R/../z" 2>&1); ck_eq "waiting on a turn already held returns at once" 0 $?
+OUT=$(as - "$TURN" list "$R" 2>&1)
+ck "list names the holder" "source *[0-9]* *Z *gating" "$OUT"
+
+echo "=== case 26: the merge-queue drainer respects a turn, takes none itself, and a session's drain takes one like any merge ==="
+QHOME="$ROOT/queue-home"; mkdir -p "$QHOME/.claude/scripts"
+ln -s "$DIR/../lib" "$QHOME/.claude/lib"; ln -s "$JOBS" "$QHOME/.claude/jobs"
+for f in "$DIR"/*; do [ "$(basename "$f")" = mark-ready-for-release.sh ] || ln -s "$f" "$QHOME/.claude/scripts/$(basename "$f")"; done
+printf '#!/bin/bash\necho "$1 -> Ready For Release"\n' > "$QHOME/.claude/scripts/mark-ready-for-release.sh"
+printf '#!/bin/bash\nexit 0\n' > "$ROOT/bin/osascript"; chmod +x "$QHOME/.claude/scripts/mark-ready-for-release.sh" "$ROOT/bin/osascript"
+mk_line c26 x tt-2 z
+printf ".claude/\n" >> "$R/.git/info/exclude"
+QROOT=$(cd "$R" && pwd -P)
+queue() { OUT=$( HOME="$QHOME" as "$1" "$QHOME/.claude/scripts/merge-queue.sh" "${@:2}" 2>&1 ); }
+field() { jq -r ".$1" "$QROOT/.claude/merge-queue/tt-2.json"; }
+queue - add tt-2 "$QROOT/../tt-2" source bf-tt-2 "$MSG" "$QROOT" "blocked earlier"
+land x; ck_eq "x holds the turn" 5 "$RC"
+queue - drain "$QROOT"
+ck "the drainer waits" "WAITING-TURN: TT-2" "$OUT"
+ck_eq "y did not land" no "$(has tt-2)"
+ck_eq "its marker is kept, unflagged and uncounted" "false false 0" "$(field hard_failed) $(field needs_gate) $(field attempts)"
+ck_eq "and it takes no place" no "$([ -f "$(record tt-2)" ] && echo yes || echo no)"
+land x; ck_eq "x lands" 0 "$RC"
+queue - drain "$QROOT"
+ck "the next pass merges source in and asks for a session" "NEEDS-GATE: TT-2" "$OUT"
+ck_eq "still holding nobody, since no session is checking" no "$([ -f "$(record tt-2)" ] && echo yes || echo no)"
+src_commit src.txt again
+queue tt-2 drain TT-2
+ck "a session's own drain is refused because source moved" "NEEDS-GATE: TT-2" "$OUT"
+land z; ck_eq "and takes the turn: z waits" 6 "$RC"
+ck "for y" "Z waits for TT-2" "$OUT"
+queue tt-2 drain TT-2
+ck "y lands from the queue" "DRAINED: TT-2" "$OUT"
+land z; ck_eq "z goes on" 5 "$RC"
+
+echo "=== case 27: a branch with nothing to merge waits for nobody ==="
+mk_line c27 x
+git -C "$R" worktree add -q -b bf-w "$R/../w" source; session w working
+land x; land w
+ck_eq "exit 0" 0 "$RC"
+ck "NO-CODE" "NO-CODE: W" "$OUT"
+
+echo "=== case 28: a conflict holds the turn while it is resolved ==="
+mk_line c28 x y
+echo mine > "$R/../x/src.txt"; git -C "$R/../x" commit -qam "x src"
+land x; ck_eq "x conflicts: exit 2" 2 "$RC"
+land y; ck_eq "y waits" 6 "$RC"
+land x; ck_eq "x asks before resolving: exit 2 again" 2 "$RC"
+land y; ck_eq "and keeps the turn" 6 "$RC"
+echo both > "$R/../x/src.txt"; git -C "$R/../x" add src.txt; git -C "$R/../x" commit -qm resolved
+land x; ck_eq "x lands" 0 "$RC"
+
+wait "$hanging"; cat "$ROOT/c19b.out"
+if read -r p f < "$ROOT/hang/tally"; then pass=$((pass + p)); fail=$((fail + f)); else fail=$((fail + 1)); echo "  FAIL  case 19b left no tally"; fi
 
 echo ""
 echo "finish-merge.test.sh: $pass passed, $fail failed"

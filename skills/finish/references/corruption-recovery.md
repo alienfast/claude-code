@@ -92,13 +92,18 @@ Route on the exit code. The script prints `RECOVER_DIFF_STRATEGY=<strategy>` on 
   `recovered worktree NOT removed (CLEANUP-FAILED: <blocking paths>; see the completion comment)` appended to the tag.
 - **2** — conflict applying or merging in `.claude/worktrees/<id>-recovered`. Resolve there (read the conflicted files
   listed on stderr, fix, `git -C '.claude/worktrees/<id>-recovered' add <files>`, `pnpm check`), then re-run the same
-  `finish-recover.sh` line — it resumes the recovered worktree. If genuinely unresolvable, emit
+  `finish-recover.sh` line — it resumes the recovered worktree. If genuinely unresolvable, run
+  `~/.claude/scripts/merge-turn.sh release '<REPO_ROOT>/.claude/worktrees/<id>-recovered'` and emit
   `BLOCKED-ON-RECOVERY: <ISSUE-ID> — recovery conflict in .claude/worktrees/<id>-recovered; resolve and re-run finish-recover.sh.`
 - **3** — merge deferred to the queue (transient). Emit `DEFERRED-MERGE: <ISSUE-ID> — recovered work queued (<reason>);
   will retry automatically. Check with /merge-queue.` The drainer marks Ready For Release when it lands.
 - **4** — `pnpm check` failed in the recovered worktree, on the recovered work or on the tree `finish-merge.sh` merged
   with a moved source (the script gates that merge itself, so `finish-merge.sh`'s exit 5 never reaches you). Emit
   `BLOCKED-ON-RECOVERY: <ISSUE-ID> — pnpm check failed in the recovered worktree; fix in .claude/worktrees/<id>-recovered and re-run finish-recover.sh.`
+- **6** — `WAITING-TURN:`, another merge lands first. The recovered work is committed and checked. Run
+  `~/.claude/scripts/merge-turn.sh wait '<REPO_ROOT>/.claude/worktrees/<id>-recovered'` with `run_in_background: true`,
+  end the turn, and re-run the same `finish-recover.sh` line when it returns
+  ([merge-exit-codes.md](merge-exit-codes.md) § 6).
 - **1** — setup failure (source branch gone, nothing salvageable, or the identity stamp on the recovered worktree
   failed). Surface the script's stderr and emit `BLOCKED-ON-RECOVERY: <ISSUE-ID> — recovery setup failed: <first stderr
   line>. Inspect <WT_DIR> manually.` If the failure was the identity stamp, the salvage already succeeded: the work is
