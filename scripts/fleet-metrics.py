@@ -306,6 +306,9 @@ V_SEVERITY = re.compile(r"\b(CRIT(?:ICAL)?|HIGH|MED(?:IUM)?)\b")
 # quality-review-write-verdict.sh's origin_re, which warns at write time on the same pattern.
 V_ORIGIN = re.compile(r"\b(?:CRIT(?:ICAL)?|HIGH|MED(?:IUM)?|NICE-TO-HAVE)/(plan|impl|spec|test|latent)\b")
 V_ISSUE_ID = re.compile(r"\b[A-Z][A-Z0-9]*-\d+\b")
+# The worktree a delegation is scoped to names its issue: `/start`'s READ-SCOPING line, else any worktree path in the prompt.
+WORKTREE_SCOPE_RE = re.compile(r"working tree is \S*/\.claude/worktrees/([a-z][a-z0-9]*-\d+)\b")
+WORKTREE_PATH_RE = re.compile(r"\.claude/worktrees/([a-z][a-z0-9]*-\d+)\b")
 # quality-review's dedup recipe records a finding appended to an issue that already existed as
 # `<ID> (existing — evidence appended)`, often with more text before the close paren.
 V_EXISTING_ID = re.compile(r"\b[A-Z][A-Z0-9]*-\d+\s*\(existing\b[^)]*\)")
@@ -823,11 +826,18 @@ def scan_transcript(path, agg, agent_type="main", description=""):
         agg["first"] = min([agg["first"], min(times)]) if agg["first"] else min(times)
         agg["last"] = max([agg["last"], max(times)]) if agg["last"] else max(times)
     if agent_type != "main":
-        # The issue id comes from the meta description when it names one, else the modal id in the
-        # dispatch prompt (Counter ties keep the first-mentioned, which is the task's own issue in
-        # every observed prompt shape — context sections cite other issues, but later and less often).
-        m = V_ISSUE_ID.search(description)
-        ids = [m.group(0)] if m else V_ISSUE_ID.findall(d_first_user or "")
+        # The worktree the prompt is scoped to owns the dispatch. The modal id loses to a sibling issue a spec cites more often, to
+        # the fix-dispatch template's example id pasted into fix batches, and to id-shaped tokens such as SHA-256: over three epic
+        # fleets (2026-11), 30 of 548 dispatches were misattributed, and where a description named another issue than the worktree,
+        # the worktree was right. With no worktree (an in-place interactive session) the description, then the modal id.
+        prompt = d_first_user or ""
+        scoped = WORKTREE_SCOPE_RE.search(prompt)
+        trees = [scoped.group(1)] if scoped else WORKTREE_PATH_RE.findall(prompt)
+        if trees:
+            ids = [t.upper() for t in trees]
+        else:
+            m = V_ISSUE_ID.search(description)
+            ids = [m.group(0)] if m else V_ISSUE_ID.findall(prompt)
         agg["dispatches"].append({
             "agent_type": agent_type, "description": description,
             "issue": Counter(ids).most_common(1)[0][0] if ids else None,

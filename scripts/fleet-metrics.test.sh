@@ -3644,5 +3644,51 @@ runp
 ck_has "pauses: an hour or more flags, by cause and session" '**Paused before a pick for 1.7h** (LINEAR 1.5h, CLAUDE-API 0.2h) — `d0d0d0d0` 1.7h.' "$MDP"
 
 echo
+# ---- 43. a dispatch belongs to the worktree its prompt is scoped to ----
+# The four shapes the modal id got wrong: a sibling issue cited more often than the own one, the fix-dispatch template's example id
+# pasted into a fix batch, an id-shaped token (SHA-256), and a description naming a sibling. The own id is in none of the prompts
+# in upper case more than once, as in a live dispatch, where only the lower-case worktree path repeats it.
+CK43="$WORK/ck43"; mkdir -p "$CK43/tmp"
+git -C "$CK43" init -q 2>/dev/null
+git -C "$CK43" -c user.email=t@t -c user.name=t commit -q --allow-empty -m "TT-70 TT-72 TT-73: attributed"
+M43="$(git -C "$CK43" rev-parse --show-toplevel | sed 's/[^A-Za-z0-9]/-/g')"
+T43="$WORK/projects/$M43"; S43="$T43/att00001-0000/subagents"; mkdir -p "$S43"
+echo '{"status":"drained","reason":"fleet deadline reached","mode":"loop","shipped":["TT-70","TT-72","TT-73","TT-74"],"canceled":[],"skipped":[],"failed":[]}' > "$CK43/tmp/auto-state-att00001.json"
+for id in 70 72 73 74; do
+  printf 'Verdict: passed\nCycles: 1\nFindings resolved: 1 (MED/impl: example)\nDeferred filed as issues: none\n' > "$CK43/tmp/quality-review-verdict-tt-$id.md"
+done
+{
+  printf '{"type":"user","timestamp":"2026-10-02T04:00:00.000Z","isSidechain":false,"message":{"role":"user","content":"<command-name>/loop</command-name><command-args>/auto</command-args>"}}\n'
+  printf '{"type":"assistant","timestamp":"2026-10-02T05:00:00.000Z","isSidechain":false,"message":{"role":"assistant","id":"msg_att_main","model":"claude-opus-5","usage":{"input_tokens":10,"output_tokens":10},"content":[{"type":"text","text":"SHIPPED-MERGE: TT-70 done"}]}}\n'
+} > "$T43/att00001-0000.jsonl"
+dispatch43() { # <n> <minute> <agent type> <description> <output tokens> <prompt>
+  jq -nc --arg n "$1" --arg m "$2" --arg p "$6" '{type:"user",timestamp:"2026-10-02T04:\($m):00.000Z",agentId:"at\($n)",isSidechain:true,message:{role:"user",content:$p}}' > "$S43/agent-at$1.jsonl"
+  jq -nc --arg n "$1" --arg m "$2" --argjson o "$5" '{type:"assistant",timestamp:"2026-10-02T04:\($m):30.000Z",agentId:"at\($n)",isSidechain:true,message:{role:"assistant",id:"msg_at\($n)",model:"claude-sonnet-5",usage:{input_tokens:5,output_tokens:$o},content:[{type:"text",text:"done"}]}}' >> "$S43/agent-at$1.jsonl"
+  jq -nc --arg t "$3" --arg d "$4" --arg n "$1" '{agentType:$t,description:$d,toolUseId:"tu_at\($n)",spawnDepth:1}' > "$S43/agent-at$1.meta.json"
+}
+scope43() { printf 'READ-SCOPING:\nYour working tree is /repo/.claude/worktrees/%s; it is nested UNDER the main checkout, so a bare relative path can resolve in BOTH trees.\n' "$1"; }
+dispatch43 1 10 developer "Implement the exporter" 100 "$(scope43 tt-70)
+Task: build it. TT-71 shipped the reader; follow TT-71's shape and keep TT-71's tests."
+dispatch43 2 20 quality-reviewer "Review TT-70" 5 "$(scope43 tt-70)
+Review TT-70."
+dispatch43 3 30 developer "Fix review findings" 50 "$(scope43 tt-70)
+No edit cites PL-13: (PL-13 review, F1), a bare (PL-13 review), or # PL-13 review finding 2."
+dispatch43 4 31 developer "Follow TT-70's exporter in the importer" 30 "$(scope43 tt-72)
+Task: build the importer."
+dispatch43 5 32 developer "Hash the upload" 40 "$(scope43 tt-73)
+Task: SHA-256 the bytes, compare the SHA-256 with the stored one. Spec: TT-73."
+# No READ-SCOPING line: a worktree path anywhere in the prompt still names the owner.
+dispatch43 6 33 developer "Tidy the names" 20 "Edit /repo/.claude/worktrees/tt-74/src/a.ts and /repo/.claude/worktrees/tt-74/src/b.ts; TT-75 and TT-75 did the same."
+J43="$WORK/out43.json"
+CLAUDE_PROJECTS_DIR="$WORK/projects" "$SCRIPT" --checkout "$CK43" --all --json > "$J43" 2>/dev/null
+q43() { python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print($1)" "$J43"; }
+by43() { q43 "[v for v in d['review_churn'] if v['issue']=='$1'][0]['implemented_by']"; }
+ck "worktree owner: a sibling cited more often loses"   "['claude-sonnet-5']" "$(by43 TT-70)"
+ck "worktree owner: a description's sibling loses"      "['claude-sonnet-5']" "$(by43 TT-72)"
+ck "worktree owner: an id-shaped token loses"           "['claude-sonnet-5']" "$(by43 TT-73)"
+ck "worktree owner: a bare worktree path is enough"     "['claude-sonnet-5']" "$(by43 TT-74)"
+ck "worktree owner: the fix batch stays in the fix lane" "{'claude-sonnet-5': 50}"  "$(q43 "d['developer_lanes']['fix']")"
+ck "worktree owner: impl lane holds only implementation" "{'claude-sonnet-5': 190}" "$(q43 "d['developer_lanes']['impl']")"
+
 echo "$PASS passed / $FAIL failed / $SKIP skipped"
 [ "$FAIL" -eq 0 ]
