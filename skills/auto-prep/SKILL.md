@@ -167,8 +167,9 @@ Then wire **minimal chains** with `linear-cli relations add <BLOCKER> <BLOCKED> 
   data, code before its docs, small surgical fixes before the sweep that enumerates the area.
 - **Disjoint-overlap diamonds stay parallel:** A and C disjoint but both overlapping B → A→B and C→B, A ∥ C.
 - **Never chain through a Step 2-flagged issue** — it never ships unattended, so its dependents are stranded. Flagged
-  issues sit at chain *tails* only, save the one `human` head the standard allows (a production-readiness act whose
-  dependent is wrong without it; `fleet-blockers.sh` reports it as a `human` root).
+  issues sit at chain *tails* only, save the `human` heads the standard allows (an act whose dependent is wrong without
+  it — a production-readiness act, or the preceding half of an act split around the agent change; `fleet-blockers.sh`
+  reports it as a `human` root).
 - **A `solo` blocker is a chain head or nothing.** It ships outside the fleet window, and blocker resolution reads state,
   never labels, so a dependent behind it stays blocked all run. Wire it as a blocker only when you will run it in the
   pre-fleet solo pass (`/fleet-solo … then-fleet`); otherwise leave it at a tail.
