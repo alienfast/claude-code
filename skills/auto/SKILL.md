@@ -485,6 +485,16 @@ holds: `references/rationale.md`.
   the tag line's summary sentence.
 - `linear-cli` unauthenticated → `status: "halted"`, emit
   `AUTO-HALTED: linear-cli unauthenticated — run linear-cli auth oauth, delete tmp/auto-state-<runKey>.json, and re-invoke /auto.`
+- A host failure that persists across retries (`id -un` names no user, DNS lookups fail, `linear-cli` panics, Chromium
+  will not start) is a **stranded login session**, not an OS fault, when `last console` shows that the console login
+  current at this session's harness start (`HARNESS_PID_START`, Step 0) has since ended: its record carries an end time
+  (`Wed Nov 11 23:13 - 21:03`) rather than `still logged in`. The process tree outlived its macOS login, and every
+  process it spawns, a fresh tool shell included, inherits the loss. On 2026-12-03 a process launched from the current
+  login resolved users and DNS normally, and three stranded sessions that re-checked for about 1.2h saw no recovery. It
+  is not transient and not an issue failure: record no outcome, leave the counters alone, leave the in-flight issue In
+  Progress with its worktree intact, and post nothing to Linear. Write `status: "halted"` and emit
+  `AUTO-HALTED: stranded login session — this session's process tree predates the current console login (<login time>) and has lost user lookup and DNS; from the current login run claude daemon stop --any (it ends every background session on this machine, the daemon's later dispatches included), then relaunch the fleet, or /auto <ISSUE-ID> for the in-flight issue.`
+  The recovery is the daemon stop, not `sudo killall opendirectoryd` or a reboot. Never park on wakeups re-checking it.
 
 ## References
 
