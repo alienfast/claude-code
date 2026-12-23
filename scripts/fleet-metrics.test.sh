@@ -1939,25 +1939,27 @@ echo '{"status":"drained","reason":"fleet deadline reached","mode":"loop","shipp
 {
   printf '{"type":"user","timestamp":"2026-10-01T04:00:00.000Z","isSidechain":false,"message":{"role":"user","content":"<command-name>/loop</command-name><command-args>/auto</command-args>"}}\n'
   n=0
-  for model in claude-opus-5-5 'claude-opus-5-5[1m]' claude-sonnet-5-5 claude-haiku-4-5-20251001 claude-fable-5-2 claude-opus-5-9; do
+  for model in claude-opus-5-5 'claude-opus-5-5[1m]' claude-sonnet-5-5 claude-haiku-4-5-20251001 claude-fable-5-2 claude-opus-5-9 claude-opus-5-6 claude-sonnet-5-6; do
     n=$((n+1))
     printf '{"type":"assistant","timestamp":"2026-10-01T04:0%s:00.000Z","isSidechain":false,"message":{"role":"assistant","id":"msg_pri%s","model":"%s","usage":{"input_tokens":100000,"cache_creation_input_tokens":100000,"cache_read_input_tokens":1000000,"output_tokens":100000},"content":[{"type":"text","text":"working"}]}}\n' "$n" "$n" "$model"
   done
-  printf '{"type":"assistant","timestamp":"2026-10-01T04:09:00.000Z","isSidechain":false,"message":{"role":"assistant","id":"msg_pri9","model":"claude-opus-5-5","content":[{"type":"text","text":"SHIPPED-MERGE: TT-22 done"}]}}\n'
+  printf '{"type":"assistant","timestamp":"2026-10-01T04:09:00.000Z","isSidechain":false,"message":{"role":"assistant","id":"msg_prilast","model":"claude-opus-5-5","content":[{"type":"text","text":"SHIPPED-MERGE: TT-22 done"}]}}\n'
 } > "$T22/pri00001-0000.jsonl"
 J22="$WORK/out22.json"; MD22="$WORK/out22.md"
 CLAUDE_PROJECTS_DIR="$WORK/projects" "$SCRIPT" --checkout "$CK22" --sessions pri00001 --json > "$J22" 2>/dev/null
 CLAUDE_PROJECTS_DIR="$WORK/projects" "$SCRIPT" --checkout "$CK22" --sessions pri00001 > "$MD22" 2>&1
 q22() { python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print($1)" "$J22"; }
-ck_has "price: opus 5.5 at 4/20/0.20"              "| main | claude-opus-5-5 | 100,000 | 17% | \$3.40 |" "$MD22"
-ck_has "price: [1m] suffix priced the same"        "| main | claude-opus-5-5[1m] | 100,000 | 17% | \$3.40 |" "$MD22"
-ck_has "price: sonnet 5.5 at 2/10/0.10"            "| main | claude-sonnet-5-5 | 100,000 | 17% | \$1.70 |" "$MD22"
-ck_has "price: dated haiku id priced"              "| main | claude-haiku-4-5-20251001 | 100,000 | 17% | \$0.90 |" "$MD22"
-ck_has "price: fable 5.2 at 8/40/0.20"             "| main | claude-fable-5-2 | 100,000 | 17% | \$6.60 |" "$MD22"
-ck_has "price: unlisted point release unpriced"    "| main | claude-opus-5-9 | 100,000 | 17% | unpriced |" "$MD22"
+ck_has "price: opus 5.5 at 4/20/0.20"              "| main | claude-opus-5-5 | 100,000 | 12% | \$3.40 |" "$MD22"
+ck_has "price: [1m] suffix priced the same"        "| main | claude-opus-5-5[1m] | 100,000 | 12% | \$3.40 |" "$MD22"
+ck_has "price: sonnet 5.5 at 2/10/0.10"            "| main | claude-sonnet-5-5 | 100,000 | 12% | \$1.70 |" "$MD22"
+ck_has "price: dated haiku id priced"              "| main | claude-haiku-4-5-20251001 | 100,000 | 12% | \$0.90 |" "$MD22"
+ck_has "price: fable 5.2 at 8/40/0.20"             "| main | claude-fable-5-2 | 100,000 | 12% | \$6.60 |" "$MD22"
+ck_has "price: unlisted point release unpriced"    "| main | claude-opus-5-9 | 100,000 | 12% | unpriced |" "$MD22"
 ck_has "price: footer names the unpriced release"  "excluded from \$ (no price row): claude-opus-5-9" "$MD22"
 ck "price: unpriced list"                          "['claude-opus-5-9']" "$(q22 "d['unpriced_models']")"
-ck "price: fleet total"                            "16.0" "$(q22 "d['est_cost_usd']")"
+ck_has "price: opus 5.6 at 4/20/0.20"              "| main | claude-opus-5-6 | 100,000 | 12% | \$3.40 |" "$MD22"
+ck_has "price: sonnet 5.6 at 2/10/0.10"            "| main | claude-sonnet-5-6 | 100,000 | 12% | \$1.70 |" "$MD22"
+ck "price: fleet total"                            "21.1" "$(q22 "d['est_cost_usd']")"
 
 # ---- 23. resolved findings with no tag in the block: named with their path, and whether tags sit elsewhere ----
 # TT-61's tags were written under a `## Findings by cycle` section below the block, TT-62 carries none at all; TT-60
@@ -3085,7 +3087,7 @@ ck "weekly-only: the trend row carries it"         "62 2.33 None" \
   "$(q34 "' '.join(str(d['history'][-1][k]) for k in ('seven_day_points','seven_day_points_per_session_hour','seven_day_points_per_shipped'))")"
 ck_has "weekly-only: the readings line prints it"  "\`ultra@example.com\` (week resetting 2026-11-14T01:00:00.000Z) 30% → 92%, **+62 point(s)** over 13.4h, 26.6 fleet session-hours on it (2.33 points per session-hour)." "$MD34"
 ck_has "weekly-only: the verdict points at it"     "so there is no 5h block to size. The weekly movement on the line above is the account-side figure" "$MD34"
-ck_has "weekly-only: the trend column"             "| ceil% | wk/h |" "$MD34"
+ck_has "weekly-only: the trend column"             "| ceil% | wk/h | ps% |" "$MD34"
 ck_has "weekly-only: the trend cell"               "| 2.33 |" "$MD34"
 ck_lacks "weekly-only: one key prints no fleet sum" "Fleet: **" "$MD34"
 for k in uf340001 uf340002; do
@@ -3561,6 +3563,81 @@ ck_lacks "late reading: nor the later 31"                   "**31% used**" "$MD4
 run41 lb410002
 ck "in the grace: the reading is the peak"                  "7 2026-12-19T06:29:00.000Z" "$(q41 "' '.join(str(d['windows']['readings']['peaks']['five_hour'][k]) for k in ('percent','at'))")"
 ck "in the grace: the verdict counts the fleet's sessions"  "1 1 0.48 14.48 1 0" "$(q41 "' '.join(str(d['windows']['headroom'][k]) for k in ('sessions_active','fleet_sessions_active','block_elapsed_h','pct_per_session_hour','fits_sessions','more_sessions'))")"
+
+# ---- 42. hours paused before a pick on a refused API, from the 2026-12-23 acme fleet ----
+# The tick wordings are that fleet's own, the parenthesis reworded from tick to tick. One session, a firing every ten minutes:
+# ship; two LINEAR pauses in different words; a PLANNED-HOLD tick; a CLAUDE-API pause; a LINEAR pause; a skip; and a pause named
+# mid-issue, which keeps its issue and is no pre-pick pause. Pauses run 10:10-10:30 and 10:40-11:00, the hold 10:30-10:40.
+CKP="$WORK/checkoutp"
+mkdir -p "$CKP/tmp"
+git -C "$CKP" init -q 2>/dev/null
+MP="$(git -C "$CKP" rev-parse --show-toplevel | sed 's/[^A-Za-z0-9]/-/g')"
+mkdir -p "$WORK/projects/$MP"
+python3 - "$WORK/projects/$MP/d0d0d0d0-0000.jsonl" <<'MK_PAUSES'
+import json, sys
+
+FIRING = "<command-message>loop</command-message>\n<command-name>/loop</command-name>\n<command-args>/auto</command-args>"
+LINES = [
+    "SHIPPED-MERGE: TT-1 done\nAUTO-CONTINUE: TT-1 shipped (SHIPPED-MERGE). 1/0/0/0 this run.",
+    "AUTO-CONTINUE: paused pre-pick (Linear RATELIMITED); retrying in ~15m. 1/0/0/0 this run.",
+    "AUTO-CONTINUE: paused pre-pick (Linear request budget low, 41 left); retrying in ~15m. 1/0/0/0 this run.",
+    "AUTO-CONTINUE: no pick — PLANNED-HOLD: 3 issue(s) hold the gate. 1/0/0/0 this run; waiting.",
+    "AUTO-CONTINUE: paused pre-pick (Claude API 529 overloaded); retrying in ~15m.",
+    "AUTO-CONTINUE: paused pre-pick (Linear RATELIMITED); retrying at 11:00.",
+    "SKIPPED-BLOCKED: TT-2 is claimed by a sibling",
+    "AUTO-CONTINUE: TT-3 paused mid-issue (Claude API 529 overloaded); retrying in ~15m.",
+]
+rows = []
+for n, line in enumerate(LINES):
+    at = f"2026-12-23T{10 + n // 6}:{n % 6}0"
+    rows.append({"type": "user", "timestamp": f"{at}:00Z", "message": {"role": "user", "content": FIRING}})
+    rows.append({"type": "assistant", "timestamp": f"{at}:30Z", "message": {
+        "role": "assistant", "id": f"msg_pause{n}", "model": "claude-opus-5-6",
+        "usage": {"input_tokens": 1, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 1},
+        "content": [{"type": "text", "text": line}]}})
+with open(sys.argv[1], "w") as f:
+    f.write("".join(json.dumps(r) + "\n" for r in rows))
+MK_PAUSES
+cat > "$CKP/tmp/auto-state-d0d0d0d0.json" <<'EOF'
+{"status": "halted", "reason": "t", "shipped": ["TT-1"], "canceled": [], "skipped": [], "failed": []}
+EOF
+JP="$WORK/outp.json"; MDP="$WORK/outp.md"
+qp() { python3 -c "import json,sys; d=json.load(open(sys.argv[1])); S={s['run_key']: s for s in d['sessions']}; print($1)" "$JP"; }
+runp() {
+  rm -f "$CKP/tmp/fleet-metrics-history.jsonl"
+  CLAUDE_PROJECTS_DIR="$WORK/projects" "$SCRIPT" --checkout "$CKP" --sessions d0d0d0d0 --json > "$JP" 2>"$WORK/errp.log"; RCP=$?
+  CLAUDE_PROJECTS_DIR="$WORK/projects" "$SCRIPT" --checkout "$CKP" --sessions d0d0d0d0 > "$MDP" 2>&1
+}
+runp
+ck "pauses: the analyzer completes" "0" "$RCP"
+ck "pauses: two intervals, the hold between them in neither" \
+  "0.67 4 [('2026-12-23T10:10:00Z', '2026-12-23T10:30:00Z'), ('2026-12-23T10:40:00Z', '2026-12-23T11:00:00Z')]" \
+  "$(qp "' '.join(str(x) for x in (lambda g: (g['hours'], g['ticks'], [(i['start'], i['end']) for i in g['intervals']]))(S['d0d0d0d0']['paused']))")"
+ck "pauses: hours per cause, whatever follows its first word" "[('CLAUDE-API', 0.17), ('LINEAR', 0.5)]" "$(qp "sorted(S['d0d0d0d0']['paused']['hours_by_cause'].items())")"
+ck "pauses: the hold keeps its own ten minutes" "0.17 1" "$(qp "' '.join(str(S['d0d0d0d0']['held'][k]) for k in ('hours','ticks'))")"
+ck "pauses: and the no-pick gauge does not count a pause" "0.17 1" "$(qp "' '.join(str(S['d0d0d0d0']['no_pick'][k]) for k in ('hours','ticks'))")"
+ck "pauses: fleet roll-up" "0.7 4 [('CLAUDE-API', 0.2), ('LINEAR', 0.5)]" "$(qp "' '.join(str(x) for x in (d['paused']['session_hours'], d['paused']['ticks'], sorted(d['paused']['hours_by_cause'].items())))")"
+# Span 10:00:00 to 11:10:30, 1.175h; the pauses are 0.667h of it.
+ck "pauses: history row" "0.7 0.567" "$(qp "' '.join(str(d['history'][-1][k]) for k in ('paused_session_hours','paused_share'))")"
+ck_has "pauses: the column is appended last" "| api err | ceiling | paused |" "$MDP"
+ck_has "pauses: per-session cell" "| 0.7h (4) |" "$MDP"
+ck_has "pauses: totals clause" "paused before a pick 0.7h (57% of fleet; 4 ticks; LINEAR 0.5h, CLAUDE-API 0.2h)" "$MDP"
+ck_has "pauses: trend legend" "ps%, appended last, is the pause gauge" "$MDP"
+ck_has "pauses: trend cell" "| 57% |" "$MDP"
+ck_lacks "pauses: under an hour raises no flag" "Paused before a pick for" "$MDP"
+ck_lacks "pauses: a fleet with none has no clause" "paused before a pick" "$MD"
+# The same session with its second pause run an hour longer: the closing skip and everything after it move by sixty minutes.
+python3 - "$WORK/projects/$MP/d0d0d0d0-0000.jsonl" <<'MV_PAUSES'
+import json, sys
+rows = [json.loads(line) for line in open(sys.argv[1])]
+for r in rows:
+    if r["timestamp"] >= "2026-12-23T11:00:00Z":
+        r["timestamp"] = r["timestamp"].replace("T11:", "T12:")
+with open(sys.argv[1], "w") as f:
+    f.write("".join(json.dumps(r) + "\n" for r in rows))
+MV_PAUSES
+runp
+ck_has "pauses: an hour or more flags, by cause and session" '**Paused before a pick for 1.7h** (LINEAR 1.5h, CLAUDE-API 0.2h) — `d0d0d0d0` 1.7h.' "$MDP"
 
 echo
 echo "$PASS passed / $FAIL failed / $SKIP skipped"

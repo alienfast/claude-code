@@ -124,7 +124,7 @@ never quietly redefine an existing one.
 
 ### The gauges
 
-Eight gauges ride the same run and the retro reads all eight, not just the tables. Each is one line here; read
+Nine gauges ride the same run and the retro reads all nine, not just the tables. Each is one line here; read
 `references/gauges.md` for where each prints, how to read it, and what a move between fleets means.
 
 - **Context distribution** — share of billable prompt volume by context size at call time (the context gauge), with the
@@ -138,6 +138,8 @@ Eight gauges ride the same run and the retro reads all eight, not just the table
 - **Headroom throttle** — session-hours parked by `/auto`'s headroom gate between picks (`throttled`, `thr%`).
 - **Mid-run holds** — session-hours in `PLANNED-HOLD` / `BLOCKED-HOLD` (`held`, `hold%`), beside idle%, never folded
   into it; the Totals line prices every no-pick tick's main-loop requests, output tokens and dollars.
+- **Pauses before a pick** — session-hours sat out on Linear's request limit or a refusing Claude API (`paused`, `ps%`),
+  split by cause; outside both the holds and the no-pick hours.
 - **Tests per shipped issue** — the net test declarations each ship added: rspec examples, vitest tests, story exports.
 - **Timeout ceiling** — the share of long main-loop foreground Bash calls that ran to the tool's 600s timeout
   (`ceiling`, `ceil%`): machine contention, read beside n.
@@ -177,6 +179,7 @@ full meaning and where to chase it. The flags and what each usually means:
 | classifier blocks | a permission-shaped stall; check whether the agent rerouted or silently dropped the step |
 | classifier unavailable | the check failed — not a denial; the agent should retry the same call once, unchanged |
 | dangling tool calls | unanswered prompt or killed turn |
+| Paused before a pick for N.Nh | sessions waited out Linear's per-user request limit (`LINEAR`) or a refusing Claude API (`CLAUDE-API`); for the first, measure what one pick costs in requests before touching the session count |
 | Linear RATELIMITED answers (`linear rl` > 0) | the account's per-user request window ran out, shared by every session, script and launchd job on the machine; the answer is a wait, never a re-rank |
 | API errors (`api err` > 0) | the API edge refused requests; one kind across most sessions in one window is the edge or the network, not a session fault — read whether each session paused and retried or dropped the step |
 | high blind-sleep % | agents waiting on background dispatch; correlate with the `bg/sync/ign` column |
@@ -371,7 +374,7 @@ Commit and push only on an explicit grant (`standards/git.md`) — running this 
   Step 3).
 - [references/sequence-runs.md](references/sequence-runs.md) — a `/fleet-solo` or `/fleet-sequence` run: its session
   set, `--no-record`, the runner-against-sessions reconcile (Step 1).
-- [references/gauges.md](references/gauges.md) — the eight gauges: where each prints, how to read it, what a move
+- [references/gauges.md](references/gauges.md) — the nine gauges: where each prints, how to read it, what a move
   between fleets means (Step 1).
 - [references/windows.md](references/windows.md) — the `windows` block's four numbers, reading a stall group, the
   `Window readings` line and its Headroom verdict, why a deliberate wind-down is not a stall (Step 1).
