@@ -44,6 +44,9 @@ once. An archived marker (an ended run a later launch displaced) is never a sect
   burn-down is a live `epic-graph.sh` read against the `members` snapshot the launch recorded, so a child filed mid-run
   appears as *added since prep*; a member resolved outside the fleet's own ledgers counts as shipped only. A marker with no
   snapshot says added-since-prep is unknown. The Runway section is then the epic's own `--root` ranking.
+  A `⚠️ PR #N … merged` row means the integration branch's PR has merged with none open: commits it lists are stranded on
+  the branch and need a follow-up PR or a retarget, their Shipped rows read `on <branch>, not on <base>`, and with none
+  listed the fleet only needs winding down (no row when `gh` cannot answer).
 - **Sessions** — one row per `tmp/auto-state-*.json` ledger **from that fleet**: membership in its marker's
   `fleet_sessions`, else a ledger whose last write predates `launch_epoch` is prior-run history. Non-members — another
   fleet's sessions, an ended fleet's awaiting its retro — are hidden with a count, single-run ledgers (`mode: single`) are

@@ -22,15 +22,13 @@
 #   • Fixture worktrees are unstamped, so finish-merge.sh's wt-identity tier skips itself
 #     (wt_identity_load fails → no corruption gate interferes with the cases). Case 9 stamps its own,
 #     because the stamp's sidecar is what that case is about.
-#   • Every finish-merge.sh invocation re-execs under with-repo-lock.py, which keys a lock file on the
-#     fixture repo and never deletes it — reclaim_locks below unlinks only locks whose recorded key
-#     resolves inside THIS run's workspace, since parallel sessions hold live locks in the same shared
-#     ~/.claude/locks/.
-#   • No case may exit 3 under the REAL $HOME: that path self-enqueues to the merge queue there (registering
-#     the fixture repo in merge-queue-repos.txt). Cases 1–10 keep the main checkout clean, off source, and
-#     not mid-operation, so 3 is unreachable and a regression that produces one fails its exit-code
-#     assertion loudly. Cases 11–14 put the checkout on source to reach it, under a fake HOME (run_fm_home).
-#     Cases 15 (a branch with no commits beyond source) and 16 (an empty ship-record commit) run off source again.
+#   • finish-merge.sh re-execs itself and sources its libraries from $HOME/.claude, so the whole suite runs under a
+#     fake HOME linking the tree beside it: under the real one, a worktree's run drives the installed copy. The lock
+#     files with-repo-lock.py never deletes, and anything the merge queue writes, land there and go with the run.
+#   • Cases 11–14 put the checkout on source to reach exit 3, which self-enqueues to the merge queue; they use a
+#     second fake HOME without merge-queue.sh (run_fm_home).
+#   • `gh` is a stub on PATH for the whole suite, so no case can reach the real one. It answers $ROOT/gh.json, fails
+#     when that is absent, and logs each call to $ROOT/gh.log.
 
 set -uo pipefail
 
@@ -48,25 +46,21 @@ ROOT=$(mktemp -d)
 ROOT_PHYS="$(cd "$ROOT" && pwd -P)"
 [ -n "$ROOT_PHYS" ] || { echo "ERROR: could not resolve a physical path for '$ROOT'." >&2; exit 1; }
 
-# with-repo-lock.py keys a lock on each fixture repo and never deletes it; every run gets a fresh
-# mktemp -d so the keys never repeat — unbounded growth in the shared locks dir unless reclaimed here.
-# Same shape as wt-identity.test.sh's reclaim_locks: in-shell words only, one read per file, key
-# re-emptied so an unreadable file cannot carry the previous file's key into its verdict.
-reclaim_locks() {
-  local dir=~/.claude/locks f key
-  [ -n "$ROOT_PHYS" ] || return 0
-  [ -d "$dir" ] || return 0
-  for f in "$dir"/repo-*.lock; do
-    [ -f "$f" ] || continue
-    key=""
-    { IFS= read -r key < "$f"; } 2>/dev/null
-    key=${key#*" key="}
-    case "$key" in "$ROOT_PHYS"/*) rm -f "$f" 2>/dev/null || true ;; esac
-  done
-  return 0
-}
-trap 'reclaim_locks || true; rm -rf "$ROOT"' EXIT
+trap 'rm -rf "$ROOT"' EXIT
 trap 'exit 130' INT TERM
+
+mkdir -p "$ROOT/suite-home/.claude/scripts" "$ROOT/bin"
+ln -s "$DIR/../lib" "$ROOT/suite-home/.claude/lib"
+for f in "$DIR"/*; do ln -s "$f" "$ROOT/suite-home/.claude/scripts/$(basename "$f")"; done
+cat > "$ROOT/bin/gh" <<'EOF'
+#!/bin/bash
+echo "$(pwd -P) :: $*" >> "$GH_STUB_DIR/gh.log"
+[ -f "$GH_STUB_DIR/gh.sleep" ] && exec sleep 60
+[ -f "$GH_STUB_DIR/gh.json" ] || { echo "gh: HTTP 502" >&2; exit 1; }
+cat "$GH_STUB_DIR/gh.json"
+EOF
+chmod +x "$ROOT/bin/gh"
+export HOME="$ROOT/suite-home" GH_STUB_DIR="$ROOT" PATH="$ROOT/bin:$PATH"
 
 pass=0; fail=0
 ck() { # ck <label> <expected-substring> <actual-text>
@@ -86,7 +80,7 @@ ck_absent() { # ck_absent <label> <forbidden-substring> <actual-text>
 # gen.txt carries merge=ours (the generated artifact); src.txt is an ordinary file.
 mk_repo() {
   local d="$ROOT/$1"
-  R="$d/repo"; WT="$d/wt"; MSG="$d/msg.md"
+  R="$d/repo"; WT="$d/wt"; MSG="$d/msg.md"; SRC=source
   mkdir -p "$d"
   git -C "$d" init -q -b main repo
   git -C "$R" config user.email t@t.test
@@ -119,9 +113,9 @@ wt_commit() { # wt_commit <file> <content> [...]
 run_fm() { # run_fm [VAR=val] — sets RC and OUT (combined output)
   local envpair="${1:-}"
   if [ -n "$envpair" ]; then
-    OUT=$( (cd "$R" && env "$envpair" "$FM" "$WT" source bf-t "$MSG") 2>&1 ); RC=$?
+    OUT=$( (cd "$R" && env "$envpair" "$FM" "$WT" "$SRC" bf-t "$MSG") 2>&1 ); RC=$?
   else
-    OUT=$( (cd "$R" && "$FM" "$WT" source bf-t "$MSG") 2>&1 ); RC=$?
+    OUT=$( (cd "$R" && "$FM" "$WT" "$SRC" bf-t "$MSG") 2>&1 ); RC=$?
   fi
 }
 
@@ -267,7 +261,7 @@ WT="$R/.claude/worktrees/bf-t"
 git -C "$R" worktree add -q "$WT" bf-t
 git -C "$R" config extensions.worktreeConfig true
 base=$(git -C "$R" rev-parse source)
-CLAUDE_JOB_DIR= bash -c '. "$1"; wt_identity_stamp "$2" "$2" BF-T bf-t source "$3" >/dev/null' _ "$DIR/wt-identity.sh" "$WT" "$base"
+CLAUDE_JOB_DIR='' bash -c '. "$1"; wt_identity_stamp "$2" "$2" BF-T bf-t source "$3" >/dev/null' _ "$DIR/wt-identity.sh" "$WT" "$base"
 SIDECAR="$R/.claude/worktree-identity/wt-identity-bf-t.env"
 ck_eq "fixture: the stamp wrote the repo sidecar" PRESENT "$([ -f "$SIDECAR" ] && echo PRESENT || echo ABSENT)"
 wt_commit feat.txt f1
@@ -477,6 +471,96 @@ ck_eq "source did not move: the record is already in its history" "$src_before" 
 ck "a subject scan of source still reads the record" "BF-T: shipped in BF-X's 0123abc" "$(git -C "$R" log --format=%s source)"
 ck_eq "worktree removed" GONE "$([ -d "$WT" ] && echo PRESENT || echo GONE)"
 ck_eq "branch removed" GONE "$(git -C "$R" rev-parse --verify --quiet bf-t >/dev/null 2>&1 && echo PRESENT || echo GONE)"
+
+echo "=== case 17: an integration branch whose PR has merged, none open — refused before anything moves ==="
+# The 2026-11-24 shape: a fleet session merged a finished issue into the integration branch 54 minutes after that branch's PR had merged.
+# The fixtures are divergent on purpose: without the refusal the catch-up merge rewrites the worktree (exit 5).
+mk_int() { # mk_int <name> <integration-branch> — mk_repo with `source` renamed to it, both sides one commit on
+  mk_repo "$1"
+  src_commit src.txt s1
+  wt_commit feat.txt f1
+  SRC="$2"
+  git -C "$R" branch -q -m source "$SRC"
+  rm -f "$ROOT/gh.log" "$ROOT/gh.json" "$ROOT/gh.sleep"
+}
+gh_answers() { printf '%s\n' "$1" > "$ROOT/gh.json"; }
+gh_calls() { if [ -f "$ROOT/gh.log" ]; then grep -c . "$ROOT/gh.log"; else echo 0; fi; }
+tips() { git -C "$R" rev-parse "$SRC" bf-t HEAD | paste -sd' ' -; }
+
+for int in epic/e-1 seq/s-1; do
+  mk_int "c17-${int%%/*}" "$int"
+  gh_answers '[{"number":12,"state":"MERGED"}]'
+  before=$(tips)
+  run_fm
+  ck_eq "$int: exit 1" 1 "$RC"
+  ck "$int: names the PR and the branch" "ERROR: PR #12 from $int has already merged and none is open" "$OUT"
+  ck "$int: names the recovery" "Recovery: retarget the issue onto the base branch or a fresh integration branch" "$OUT"
+  ck "$int: names the follow-up PR" "epic-pr.sh" "$OUT"
+  ck_eq "$int: source, worktree branch and main HEAD unmoved" "$before" "$(tips)"
+  ck_eq "$int: main checkout still on main and clean" "main:" "$(git -C "$R" branch --show-current):$(git -C "$R" status --porcelain)"
+  ck_eq "$int: no orig ref written" "" "$(git -C "$R" for-each-ref refs/finish-merge)"
+  ck_eq "$int: gh asked once, about this head, from the main checkout" \
+    "$(cd "$R" && pwd -P) :: pr list --head $int --state all --json number,state" "$(cat "$ROOT/gh.log")"
+  run_fm
+  ck_eq "$int: a re-run refuses the same way" 1 "$RC"
+  ck_absent "$int: the lock was released" "waiting for" "$OUT"
+done
+
+echo "=== case 17b: the same, invoked from inside the worktree — gh still runs in the main checkout ==="
+mk_int c17b epic/e-1
+gh_answers '[{"number":12,"state":"MERGED"}]'
+OUT=$( (cd "$WT" && "$FM" "$WT" "$SRC" bf-t "$MSG") 2>&1 ); RC=$?
+ck_eq "exit 1" 1 "$RC"
+ck "gh ran in the main checkout" "^$(cd "$R" && pwd -P) :: pr list" "$(cat "$ROOT/gh.log")"
+
+echo "=== case 18: merged plus open, none, and only closed — the merge proceeds silently ==="
+n=0
+for answer in '[{"number":14,"state":"OPEN"},{"number":12,"state":"MERGED"}]' '[]' '[{"number":9,"state":"CLOSED"}]'; do
+  n=$((n + 1))
+  mk_int "c18-$n" epic/e-1
+  gh_answers "$answer"
+  run_fm
+  ck_eq "$answer: exit 5 (the merged-tree gate)" 5 "$RC"
+  ck_absent "$answer: no warning" "WARN" "$OUT"
+  ck_absent "$answer: no error" "ERROR" "$OUT"
+  run_fm
+  ck_eq "$answer: lands" 0 "$RC"
+  ck_eq "$answer: the integration branch has the feature" f1 "$(git -C "$R" show "$SRC:feat.txt" 2>/dev/null)"
+  ck_eq "$answer: asked on each invocation" 2 "$(gh_calls)"
+done
+
+echo "=== case 19: gh failing, or answering something that is not the list — one warning, and the merge proceeds ==="
+n=0
+for answer in FAIL 'not json' '{"message":"Bad credentials"}'; do
+  n=$((n + 1))
+  mk_int "c19-$n" epic/e-1
+  [ "$answer" = FAIL ] || gh_answers "$answer"
+  run_fm
+  ck_eq "$answer: exit 5" 5 "$RC"
+  ck_eq "$answer: exactly one warning" 1 "$(printf '%s\n' "$OUT" | grep -c '^WARN: could not read the PR state of epic/e-1')"
+  run_fm
+  ck_eq "$answer: lands" 0 "$RC"
+done
+
+echo "=== case 19b: gh hanging — stopped at the bound, warned, and the merge proceeds ==="
+mk_int c19b epic/e-1
+: > "$ROOT/gh.sleep"
+started=$SECONDS
+run_fm
+ck_eq "exit 5" 5 "$RC"
+ck "warns" "WARN: could not read the PR state of epic/e-1" "$OUT"
+ck_eq "well inside the stub's 60s sleep" yes "$([ $((SECONDS - started)) -lt 45 ] && echo yes || echo "no, $((SECONDS - started))s")"
+
+echo "=== case 20: a source branch outside epic/* and seq/* — gh is not called, whatever it would answer ==="
+n=0
+for plain in source feature/epic/x epics/x sequence; do
+  n=$((n + 1))
+  mk_int "c20-$n" "$plain"
+  gh_answers '[{"number":12,"state":"MERGED"}]'
+  run_fm
+  ck_eq "$plain: exit 5" 5 "$RC"
+  ck_eq "$plain: gh not called" 0 "$(gh_calls)"
+done
 
 echo ""
 echo "finish-merge.test.sh: $pass passed, $fail failed"

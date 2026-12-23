@@ -44,6 +44,7 @@
 #      source the advance is a fast-forward, which carries edits to paths it does not change and
 #      refuses atomically when one is in its way — that refusal defers. Transient blocks exit 3
 #      (queued for retry), not 1.
+#   7. an epic/* or seq/* source-branch has no merged PR without an open one (assert_integration_pr_not_spent)
 #
 # Exit codes:
 #   0 — done: the merge landed on source. Normally the worktree, its branch, and its refs/finish-merge/
@@ -222,6 +223,29 @@ merged_source_exit() {
   echo "MERGED-SOURCE: $source_branch merged cleanly into $worktree_branch in the worktree ($(git -C "$wt_dir" rev-parse --short HEAD))." >&2
   echo "Run the project check gate from '$wt_dir' on the merged tree, then re-run /finish merge. (Lock released; main checkout untouched.)" >&2
   exit 5
+}
+
+# Precondition 7: an integration branch whose PR has merged, with no other PR open from it, is spent: nothing carries a later commit to the base, while the
+# issue still reads release-ready (2026-11-24: a merge landed 54 minutes after the PR did and sat unshipped for eight days). No PR yet, or only closed ones,
+# is normal. Fails open, so a gh outage does not stop every integration merge; bounded, because it runs under the repo lock.
+assert_integration_pr_not_spent() {
+  local prs spent=""
+  # shellcheck source=/dev/null
+  . "$HOME/.claude/lib/lint.sh"   # run_bounded
+  prs=$(mktemp) || prs=""
+  # A file, not $(…): on a host without `timeout`, run_bounded's fallback leaves a sleeper holding its stdout, and a substitution waits out the whole bound.
+  if run_bounded 15 gh pr list --head "$source_branch" --state all --json number,state >"$prs" 2>/dev/null \
+     && spent=$(jq -r 'if any(.[]; .state == "OPEN") then empty else [.[] | select(.state == "MERGED") | .number] | max // empty end' "$prs" 2>/dev/null); then
+    rm -f "$prs"
+  else
+    rm -f "$prs"
+    echo "WARN: could not read the PR state of $source_branch (gh or jq missing, failing, or over 15s); merging without that check." >&2
+    return 0
+  fi
+  [ -n "$spent" ] || return 0
+  echo "ERROR: PR #$spent from $source_branch has already merged and none is open — a commit merged into the branch now would reach no branch that ships." >&2
+  echo "Recovery: retarget the issue onto the base branch or a fresh integration branch; or, if $source_branch still has commits its base lacks, open a follow-up PR (epic-pr.sh; for seq/*, integration-pr.sh <branch> <base>) and re-run /finish merge." >&2
+  exit 1
 }
 
 if [ ! -f "$message_file" ]; then
@@ -410,6 +434,10 @@ fi
 # Best-effort fetch; offline is OK. (Updates remote-tracking refs; the merge
 # itself reconciles against the LOCAL source branch.)
 git fetch --quiet || true
+
+case "$source_branch" in
+  epic/*|seq/*) assert_integration_pr_not_spent ;;
+esac
 
 # Capture the worktree branch's ORIGINAL tip once, before any merge round, so
 # the divergent-case reconstruction below can name the issue's own work as the
