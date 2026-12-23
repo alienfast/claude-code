@@ -46,6 +46,9 @@ diffs the last six fleets. This is where drift lives: a cost-per-issue climb acr
 individually saved reports that nothing compares. Read $/issue through its two factors — ktok/issue (work per issue) x
 $/Mtok out (context weight per unit of work) — before proposing levers, since they route differently (churn/specs vs
 boundary-compaction/model mix), and read `$/Mtok out` net of the hold ticks' cost first (Mid-run holds below).
+A `≥` on either is a fleet that used a model with no row in the script's `PRICES` table (`unpriced_models` on the row), so
+both read low. Add the price row and re-run in the same retro, which replaces the row. Later, leave the mark: a re-run
+then rebuilds the row without the columns whose inputs are gone, and the script does not refuse every such re-run.
 `rewr%` is the effort-phase gauge: the share of the main loop's ledgered requests that
 `mods/effort-phase` sent at a rewritten effort (its mechanical and polling lanes); read its direction beside $/issue and
 ktok/issue across fleets with the mod on, with finish-recover and review churn as the quality guard, and read the
