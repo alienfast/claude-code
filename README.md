@@ -295,7 +295,10 @@ Registered in `settings.json`; each has a sibling `*.test.sh` that `pnpm test` r
 - [scratch-path-guard](hooks/scratch-path-guard.sh) (before Bash, Write and Edit) — denies scratch writes to bare root
   paths and system `/tmp` (session scratchpads exempt), steering them to project-relative `tmp/`.
 - [zsh-trap-guard](hooks/zsh-trap-guard.sh) (before Bash) — refuses the bash-only idioms that fail silently under the
-  zsh tool shell; [standards/shell.md](standards/shell.md) has the mechanics.
+  zsh tool shell, and a backgrounded call that loses its exit status to a trailing `echo` or `tail`;
+  [standards/shell.md](standards/shell.md) has the mechanics.
+- [pattern-kill-guard](hooks/pattern-kill-guard.sh) (before Bash) — refuses `pkill`, `killall` and `pgrep`-fed kills whose
+  pattern does not name the session's own worktree, since they match other sessions' processes too.
 - [secret-print-guard](hooks/secret-print-guard.sh) (before Bash and Read) — refuses a command that prints a machine's secrets
   into the transcript: an unmasked `.env.local`, a shell trace of a script that sources it, or a listing of Ruby processes
   with their arguments, which on macOS can include the environment.

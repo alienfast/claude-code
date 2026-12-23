@@ -193,6 +193,10 @@
           },
           {
             "type": "command",
+            "command": "~/.claude/hooks/pattern-kill-guard.sh"
+          },
+          {
+            "type": "command",
             "command": "~/.claude/hooks/secret-print-guard.sh"
           }
         ]
