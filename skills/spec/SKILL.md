@@ -185,7 +185,9 @@ do not certify around it — route by what is missing:
   `standards/issue-spec.md` § Certification includes collision edges: `related` when the dependent merely goes dark
   without the act, `blocks` from the `human` issue when the dependent's shipped behavior would be wrong without it, and
   the reverse — the agent issue `blocks` the `human` one — when the act is performed on what the agent ships (a
-  hand-deploy after the merge).
+  hand-deploy after the merge). An act that is both — a prerequisite the shipped code refuses to run without, then a
+  step performed with it — splits into two `human` issues, the first blocking the agent issue and the agent issue
+  blocking the second.
 
 An indecisive spec certified anyway does not ship — it burns an `/auto` slot and comes back as a skip or a review block.
 
