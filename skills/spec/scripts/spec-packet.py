@@ -33,6 +33,7 @@ BLOCK = re.compile(r"<!-- post:(comment|description|new-issue):([A-Za-z0-9._-]+)
 STARTS_BLOCK = re.compile(r"^\s*(#{1,6}\s|[-*+]\s|\d+\.\s|>|\||```|~~~|<!--)")
 KEEPS_ALONE = re.compile(r"^\s*(#{1,6}\s|>|\||<!--)")
 FENCE = re.compile(r"^\s*(```|~~~)")
+ORIGINAL = "\n## Original request\n"
 
 
 def has_heading(text, heading):
@@ -79,6 +80,12 @@ def unwrap(body):
     return text.rstrip("\n") + "\n"
 
 
+def authored_of(draft):
+    """The draft less the lines quoted under `## Original request`: the filed text, which `original` reads and the drafter did not write."""
+    head, heading, tail = draft.partition(ORIGINAL)
+    return head + heading + "\n".join(l for l in tail.split("\n") if not l.startswith(">"))
+
+
 def disposition_of(text):
     found = re.search(r"^- Disposition:\s*(.*)$", text, re.M)
     return found.group(1).strip() if found else ""
@@ -102,11 +109,12 @@ def check(path):
         if re.search(r"^- \[ \] None\.?\s*$", draft, re.M):
             problems.append("a checkbox reads 'None'")
     if draft:
-        if "(decided:" in draft:
+        authored = authored_of(draft)
+        if "(decided:" in authored:
             problems.append("draft carries a (decided:) marker, which only a person's confirmation adds")
-        if re.search(r"deliberately depart", draft, re.I):
+        if re.search(r"deliberately depart", authored, re.I):
             problems.append("draft says it deliberately departs from a convention")
-        if re.search(r"\btmp/", draft):
+        if re.search(r"\btmp/", authored):
             problems.append("draft cites a tmp/ path")
     decisions = len(re.findall(r"^### D\d+ ", text, re.M))
     blocks = len(BLOCK.findall(text))
@@ -137,11 +145,10 @@ def extract(path, out):
 
 def original(issue, draft_path):
     text = open(draft_path).read()
-    marker = "\n## Original request\n"
-    if marker not in text:
+    if ORIGINAL not in text:
         print("NO-ORIGINAL")
         return False
-    quoted = text.split(marker, 1)[1]
+    quoted = text.split(ORIGINAL, 1)[1]
     lines = [l[2:] if l.startswith("> ") else l[1:] if l.startswith(">") else None for l in quoted.split("\n")]
     wanted = " ".join("\n".join(l for l in lines if l is not None).split())
     got = subprocess.run(["linear-cli", "issues", "get", issue, "-o", "json", "-q", "--no-cache"], capture_output=True, text=True)

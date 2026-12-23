@@ -343,9 +343,10 @@ certification). Stop when the user is done.
 - **No silent hold change** — a `hold` label comes off only on the user's answer to Step 3's question, and a kept
   hold is named in the report; certifying a held issue and announcing it eligible for pickup is a false handoff.
 - **No undisposed exits** — every run ends with the issue certified (optionally parked `needs decision`), labeled
-  `human` and left uncertified, closed `Done` (decision-grade), or restored to its pre-groom state with the claim
-  released. Stopping to ask permission for a state move this skill's own path prescribes is an undisposed exit, not
-  caution.
+  `human` and left uncertified, closed `Done` (decision-grade), rewritten and left uncertified under `needs decision`
+  with a comment naming the input it waits on (`references/sitting.md` § Applying), or restored to its pre-groom state
+  with the claim released. Stopping to ask permission for a state move this skill's own path prescribes is an
+  undisposed exit, not caution.
 
 ## Error Handling
 
