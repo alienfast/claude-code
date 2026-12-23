@@ -108,7 +108,10 @@ untouched and clean. Conflicted files are listed on stderr as worktree-relative 
    `CI=true pnpm -C '<WT_DIR>' install --no-frozen-lockfile` — pnpm reads through the markers, installs, and rewrites the
    lockfile clean (measured 2026-11-06, pnpm 12, two branches each adding a dependency). Confirm
    `grep -c '^<<<<<<<' '<WT_DIR>/pnpm-lock.yaml'` prints `0` before step 2: the frozen form also installs through the
-   markers but leaves them on disk, so a green install is not a resolved file. Do not take a side with
+   markers but leaves them on disk, so a green install is not a resolved file. A generated file whose project rule
+   regenerates it after taking one side (a migration journal or snapshot) follows that rule: `git checkout --theirs --
+   <path>` per unmerged file, from the worktree's root with no `cd`, which the hook allows and the classifier has not
+   denied (about 20 such calls, 2026-11-19 to 2026-12-16). Otherwise, do not take a side with
    `git checkout --ours`/`--theirs`, `git restore`, or a shell overwrite (`git show <ref>:<path> >| <path>`, `cp`): the
    hook allows the first two only on paths git lists as unmerged, and in
    an unattended run every one of them is adjudicated by the auto-mode classifier, which reads an overwrite of source
