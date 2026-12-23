@@ -42,7 +42,7 @@ collision analysis depend on body content, not titles.
 
 `specified` means "an unattended agent may pick this up and ship it" ([standards/issue-spec.md](../../standards/issue-spec.md),
 which owns every label below). Test each certified issue against that sentence, sort failures into the dispositions, then
-run item 5 over every certified issue, failures included, and item 6 over the ungated ones.
+run item 5 over every certified issue, failures included, and items 6 and 7 over the ungated ones.
 
 1. **Mark `needs decision`** — the body itself contradicts unattended shipping: a present-tense "must not ship from an
    unattended run" about *this* issue (a past-tense "was deferred because too big" does not count), or capabilities no
@@ -108,6 +108,15 @@ run item 5 over every certified issue, failures included, and item 6 over the un
    Measured 2026-11-18: of two issues filed from one review behind one Ready for Release blocker on a feature branch,
    a team fleet shipped the first on its fork source and parked the second, whose named symbols existed only on the
    feature branch, for a branch decision within eight minutes of claiming it.
+7. **No requirement departs from a written convention** — the check of `standards/issue-spec.md` § A requirement that
+   departs from a written convention is a decision, run here because a fleet otherwise first meets it at `/start`, where
+   the pick parks and everything chained behind it waits. List once what the project's rule files (`.claude/rules/*.md`)
+   prescribe or forbid about what a person sees or does (controls, saving, navigation, wording), then read each issue's
+   requirements against that list. A conflict whose line carries no `(decided: …)` is marked as item 1 marks one, with
+   the comment that section asks for. Issues that meet the same rule are one question: ask it once, naming them all.
+   Measured 2026-12-23: a spec certified five weeks after the project's form rule ruled out a save button asked for one.
+   The fleet's session parked it within twenty minutes of the pick, the four issues behind it never became pickable, and
+   two more specs in the epic made the same request.
 
 While reading bodies, catch cheap ranking wins: a flake fix or check-stabilizer other sessions' gates depend on deserves a
 priority bump; `bug`/`security` labels missing from issues that plainly are one feed the class rank.
