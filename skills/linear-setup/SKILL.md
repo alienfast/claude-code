@@ -65,6 +65,10 @@ selection (`LINEAR_CLI_PROFILE`, then the config's `current`).
    teammate running the same check sees their own `FAVORITE` gaps). On a triage-off team expect both `TEAM update triageEnabled` and `STATE create Triage`: apply flips
    the toggle first and Linear mints the state, so the create resolves to an update on the re-plan.
 
+   The `release:` line under the table is about the project, not the team, and never changes the exit code. `WARN` means
+   the team has `Ready for Release` and the project declares no `LINEAR_DEPLOYED_STATES`, so every ship parks there for
+   good (step 5). It reads the session's environment: run the check from the project whose team it is.
+
 3. **Resolve what apply will not do for you**, before applying:
    - `STATE extra Todo` on a fresh team → `rename --team <KEY> Todo Planned` first. Applying first creates `Planned`
      beside `Todo`, and then `Todo` has to be archived by hand in Linear with any issues moved.
@@ -91,10 +95,15 @@ selection (`LINEAR_CLI_PROFILE`, then the config's `current`).
 5. **Wire the project.** In the project repo, `.claude/settings.json` sets `env.LINEAR_TEAM` to the key (committed —
    every team-resolving skill reads it). If the workspace is not the machine's default profile, `.claude/settings.local.json`
    sets `env.LINEAR_CLI_PROFILE` to the profile name (gitignored, machine-local; an unknown profile fails closed rather
-   than falling back to the default workspace). Add a one-line note to the project's `CLAUDE.md` naming the workspace
+   than falling back to the default workspace). `Ready for Release` empties only through a release step the project owns,
+   normally a CI job after the production deploy ([linear-workflow.md](../../standards/linear-workflow.md) § Terminal
+   States has its shape); once it runs, `.claude/settings.json` also sets `env.LINEAR_DEPLOYED_STATES` to the state it
+   moves issues to (`Done`). Never set the variable without the step: it silences the warning, and a `deploy-gated`
+   issue then waits for a state no issue reaches. Add a one-line note to the project's `CLAUDE.md` naming the workspace
    and the profile variable.
 
-6. **Report**: the final table, what was created, what remains manual (extras, conflicts), and the wiring written.
+6. **Report**: the final table, what was created, what remains manual (extras, conflicts), the wiring written, and a
+   `release: WARN` in plain words: shipped issues will collect in `Ready for Release` until the project has a release step.
 
 ## Refreshing the model
 

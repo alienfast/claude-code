@@ -67,7 +67,9 @@ it; `/spec` is what drains it, moving each issue into `Planned` as it certifies 
 Do not hand-edit the team's issue statuses, labels, or views. Step 6 has Claude bring all three to the house model — the exact set the
 `BF` team runs on, applied through the Linear API by the `linear-setup` skill — and it shows you what it changed. The one thing worth
 knowing now: Linear's default `Todo` status becomes `Planned`, which is where an agent moves an issue it accepts out of Triage, and a
-`Ready for Release` status is added above `Done` for work that is merged but not yet released. If you skipped **Turn on Triage** above,
+`Ready for Release` status is added above `Done` for work that is merged but not yet released. Nothing in these tools moves an issue
+from there to `Done`: that is a release step the project itself owes, usually a job that runs after each production deploy, and until it
+has one that column only grows. If you skipped **Turn on Triage** above,
 Step 6 turns it on for you (Linear may refuse on a free plan — then it tells you).
 
 ## Step 3 — Install the tools
@@ -169,7 +171,8 @@ approve is yours to run.
 6. Bring my Linear team's issue statuses, labels, and saved views to the house model with the
    linear-setup skill (~/.claude/skills/linear-setup/SKILL.md): if the team still has Linear's default
    "Todo" status, rename it to "Planned" first; then run the skill's check for team <TEAM>, show me what
-   it will create, apply it, and confirm the re-check comes back converged.
+   it will create, apply it, and confirm the re-check comes back converged. If its "release:" line warns,
+   tell me whether this project already has a release step; if it doesn't, put that on the final checklist.
 7. Pin the team scope for this project: in this repository, create or edit .claude/settings.json so it
    sets the env variable LINEAR_TEAM to <TEAM>. Commit that file.
 8. Verify GitHub: gh auth status — it should show me signed in to github.com.
