@@ -12,8 +12,9 @@
 # worktrees nested under it. `-P <pid>`, `-g <pgid>` and `-F <pidfile>` select by parentage, group or pidfile and always pass,
 # whatever the operand is.
 #
-# Known residual. Passed: a kill through a variable (`pids=$(pgrep …); kill $pids`), and a pattern feeding one of those operands
-# (`pkill -P $(pgrep …)`). Refused though harmless: `killall -l`, and `kill -0 $(pgrep …)` as a liveness probe. Fails OPEN if the
+# Known residual. Passed: a kill through a variable (`pids=$(pgrep …); kill $pids`), a pattern feeding one of those operands
+# (`pkill -P $(pgrep …)`), a kill inside another shell's string (`zsh -c '…'`), and one behind a wrapper PREFIX does not list
+# (`timeout 5 pkill …`, `xargs pkill`). Refused though harmless: `killall -l`, and `kill -0 $(pgrep …)` as a liveness probe. Fails OPEN if the
 # analyzer cannot run.
 #
 # Run ./pattern-kill-guard.test.sh after ANY change.
@@ -62,10 +63,22 @@ def blank_double(m):
 
 masked = re.sub(r"\x22(?:\\.|[^\x22\\])*\x22", blank_double, masked, flags=re.S)
 
-START = r"(?:^|[;|&({\n`])[ \t]*(?:(?:then|do|else)[ \t]+)?(?:sudo[ \t]+)?(?:/usr/bin/)?"
+# What can stand between a command position and the command it runs. `command -v pkill` runs nothing, so only -p is an option
+# there. No two alternatives match the same text: a command that fails to match must not backtrack exponentially.
+VALUE = r"(?:\$\([^()]*\)|`[^`]*`|\$(?!\()|[^\s;|&$`])*"
+ASSIGN = r"[A-Za-z_]\w*=" + VALUE
+PREFIX = (
+    r"(?:(?:then|do|else|elif|if|while|until|!|nohup|builtin"
+    r"|command(?:[ \t]+-p)?|time(?:[ \t]+-[lp]+)?|exec(?:[ \t]+-[cl]+)?|nice(?:[ \t]+-n[ \t]*-?\d+|[ \t]+-\d+)?"
+    r"|(?:sudo|env)(?:[ \t]+(?:-[CDSRTUghprtu][ \t]+[^\s;|&=-][^\s;|&=]*|-[^\s;|&]*|" + ASSIGN + r"))*"
+    r"|" + ASSIGN + r")[ \t]+)*"
+)
+BIN = r"(?:/[^\s;|&()]*/)?"
+START = r"(?:^|[;|&({\n`])[ \t]*" + PREFIX + BIN
 SEGMENT = r"[^;|&\n`)]*"
-# Spelled as pkill/pgrep flag letters, so a signal name ending in P (-HUP, -STOP) is not read as -P.
-BY_ID = re.compile(r"\s-[ILafilnoqvx]*[PgF][ \t]*[^\s;|&)]")
+# Spelled as pkill/pgrep flag letters, so a signal name ending in P (-HUP, -STOP) is not read as -P; one that starts with P or
+# F (-PIPE, -FPE) would read as the flag with its operand attached, so those are named.
+BY_ID = re.compile(r"\s-(?!(?i:PIPE|PROF|PWR|POLL|FPE)\b)[ILafilnoqvx]*[PgF][ \t]*[^\s;|&)]")
 
 
 def scoped(start, end):
@@ -91,7 +104,7 @@ for m in re.finditer(START + r"(killall)\b" + SEGMENT, masked):
 for m in re.finditer(START + r"(pkill)\b" + SEGMENT, masked):
     if not scoped(m.start(1), m.end()):
         refuse(m.start(1), m.end())
-for m in re.finditer(START + r"(kill)\b[^;|&\n]*?(?:\$\(|`)[ \t]*(?:/usr/bin/)?(pgrep\b[^;&\n`)]*)", masked):
+for m in re.finditer(START + r"(kill)\b[^;|&\n]*?(?:\$\(|`)[ \t]*" + PREFIX + BIN + r"(pgrep\b[^;&\n`)]*)", masked):
     if not scoped(m.start(2), m.end(2)):
         refuse(m.start(1), m.end())
 for m in re.finditer(START + r"(pgrep\b" + SEGMENT + r")(?:\|[^;|&\n]*)*\|[ \t]*xargs\b[^;|&\n]*\bkill\b", masked):

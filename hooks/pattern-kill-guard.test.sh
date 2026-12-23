@@ -60,6 +60,25 @@ t BLOCK "44 a signal name ending in P"       "$WT" 'pkill -HUP vitest'
 t BLOCK "45 a pattern that contains -P"      "$WT" 'pkill -f "next dev -P 3000"'
 t BLOCK "46 killall -l (known residual)"     "$WT" 'killall -l'
 t BLOCK "47 a liveness probe (residual)"     "$WT" 'kill -0 $(pgrep -f vitest)'
+t BLOCK "57 a signal name starting with P"   "$WT" 'pkill -PIPE vitest'
+t BLOCK "58 another"                         "$WT" 'pkill -PROF vitest'
+t BLOCK "59 a signal name starting with F"   "$WT" 'pkill -FPE vitest'
+t BLOCK "60 behind if"                       "$WT" 'if pkill -f vitest; then echo gone; fi'
+t BLOCK "61 behind !"                        "$WT" '! pkill -f vitest'
+t BLOCK "62 behind while !"                  "$WT" 'while ! pkill -f vitest; do sleep 1; done'
+t BLOCK "63 behind an assignment"            "$WT" 'LC_ALL=C pkill -f vitest'
+t BLOCK "64 behind a quoted assignment"      "$WT" 'A="x y" B=$(date +%s) pkill -f vitest'
+t BLOCK "65 behind time"                     "$WT" 'time pkill -f vitest'
+t BLOCK "66 behind env and its operands"     "$WT" 'env -u FOO BAR=1 pkill -f vitest'
+t BLOCK "67 behind command"                  "$WT" 'command pkill -f vitest'
+t BLOCK "68 behind nohup"                    "$WT" 'nohup pkill -f vitest &'
+t BLOCK "69 behind exec"                     "$WT" 'exec pkill -f vitest'
+t BLOCK "70 sudo with a flag"                "$WT" 'sudo -n pkill -f vitest'
+t BLOCK "71 sudo with an operand"            "$WT" 'sudo -u root pkill -f vitest'
+t BLOCK "72 by another absolute path"        "$WT" '/bin/pkill -f vitest'
+t BLOCK "73 a prefixed killall"              "$WT" 'if killall node; then :; fi'
+t BLOCK "74 a prefixed kill \$(pgrep)"       "$WT" 'sudo -n kill $(command pgrep -f vitest)'
+t BLOCK "75 a prefixed pgrep | xargs kill"   "$WT" 'if /bin/pgrep -f vitest | xargs kill; then :; fi'
 
 echo "  must ALLOW:"
 t ALLOW "22 this worktree's name"            "$WT" 'pkill -f "pl-12-export.*vitest"'
@@ -91,6 +110,20 @@ t ALLOW "53 a pidfile"                       "$WT" 'pkill -F tmp/dev.pid'
 t ALLOW "54 a signal, then children"         "$WT" 'pkill -HUP -P "$pid"'
 t ALLOW "55 children listed for kill"        "$WT" 'kill $(pgrep -P "$pid")'
 t ALLOW "56 children piped to kill"          "$WT" 'pgrep -P $! | xargs kill'
+t ALLOW "76 a lookup, not a run"             "$WT" 'command -v pkill >/dev/null && echo yes'
+t ALLOW "77 a value that names it"           "$WT" 'TOOL=pkill; echo "$TOOL"'
+t ALLOW "78 env read for the word"           "$WT" 'env | grep pkill'
+t ALLOW "79 a prefixed, scoped kill"         "$WT" 'if pkill -f "pl-12-export.*vitest"; then echo gone; fi'
+t ALLOW "80 a prefixed list"                 "$WT" 'if pgrep -f vitest; then echo up; fi'
+t ALLOW "81 -PIPE to children of a pid"      "$WT" 'pkill -PIPE -P 123'
+t ALLOW "82 -P with its pid attached"        "$WT" 'pkill -P123'
+t ALLOW "83 sudo by pid"                     "$WT" 'sudo -n kill 3154'
+
+# A prefix run that ends in no kill must fail fast: the hook sits in front of every Bash call.
+long=$(printf 'A=$(x) %.0s' $(seq 1 400))"env $(printf -- '-u X B=1 %.0s' $(seq 1 400))true # pkill"
+SECONDS=0
+t ALLOW "84 a long prefix run, no kill"      "$WT" "$long"
+if [[ $SECONDS -le 3 ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "  FAIL case 84 took ${SECONDS}s"; fi
 
 out=$(jq -n --arg d "$WT" '{cwd:$d, tool_input:{command:"pkill -f vitest"}}' | ./pattern-kill-guard.sh 2>&1)
 if grep -qF '`pkill -f vitest`' <<<"$out" && grep -qF "\`pl-12-export\` or path \`$WT\`" <<<"$out" && grep -qF 'write $! to' <<<"$out"; then
