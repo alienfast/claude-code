@@ -123,7 +123,7 @@ its note says so.
 - Measured at: <full sha of HEAD when you verified> on <date>
 - Subjects: <3 to 8 repo-relative paths the issue is about>
 - Filed: <state> · <priority> · <labels> · <N> comments   (or: not filed)
-- Disposition: draft | cancel | duplicate | narrow | hand to a person | needs a conversation
+- Disposition: draft | cancel | duplicate | narrow | decision | hand to a person | needs a conversation
 
 ## Brief
 <Two to four sentences a person can read cold: what was asked, what the code does today, what is at stake and for whom.>
@@ -194,7 +194,12 @@ command that regenerates each.>
 
 - The draft is everything between `## Draft` and `## Metadata`, and `## Original request` is its last section. A
   `post:new-issue` block needs none.
-- The draft never contains `(decided:`, a `tmp/` path or the words "deliberately departs", and no checkbox reads "None".
+- Outside the lines quoted under `## Original request`, the draft never contains `(decided:`, a `tmp/` path or the
+  words "deliberately departs", and no checkbox reads "None". The quote is the filed text verbatim, whatever it holds.
+- **A `decision` packet** (a "Decide …" issue, `references/decision-grade.md`) builds nothing on the issue, and its
+  filed description stays. Its `## Draft` needs none of the canonical template's headings: it says in prose that
+  nothing is built, which of the issue's criteria the record satisfies and which a follow-up carries. The decision is
+  a `post:comment:<ID>` block whose `Decided by:` line is left blank, and each follow-up is a `post:new-issue` block.
 - Every marker has its partner: `<!-- post:comment:BF-1:start -->` closes with `<!-- post:comment:BF-1:end -->`.
 - **One packet, several issues.** When the dispatch asks for a short chain in one packet, the draft is the issue that
   already exists, or else the one that lands first. Every other issue is a `post:new-issue` block with its title,

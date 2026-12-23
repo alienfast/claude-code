@@ -68,6 +68,8 @@ Extract first: `scripts/spec-packet.py extract <packet>` writes the unwrapped dr
 | Cancel | the evidence comment, then `~/.claude/scripts/linear-set-state.sh Canceled <ID>`. Work satisfied under another issue's id is a cancel, not a ship-close; the comment says how to reopen |
 | New issue | `~/.claude/scripts/linear-create-child.sh` with parent `-`, companions first so their ids exist, then descriptions, edges, and `specified` last. A filing that waits on a person takes `needs decision` at create |
 | Hand to a person | the summary comment, then `linear-cli issues assign <ID> <user>` |
+| Decision | the follow-ups first (the New issue row), so the comment names them by id; then `scripts/spec-apply.sh --no-certify --state Done` with the decision comment; then `~/.claude/scripts/linear-remove-label.sh <ID> 'needs decision'`, which `--no-certify` leaves on. When the record satisfies criteria, add `--description <file> --no-original-check`, the file being the live description (`linear-cli issues get <ID> -o json -q --no-cache`, read immediately before) with those boxes checked: the script's check cannot answer `MATCH` for such a copy, so that fresh read is the only guard against a concurrent edit. Which boxes, a dependent's description and a code comment that defers to the issue: `references/decision-grade.md` § Output |
+| Rewrite that stays uncertified | the person confirmed the rewrite, and its criteria cannot prescribe behavior until a named input of theirs arrives (`standards/issue-spec.md` § The `needs decision` label): `scripts/spec-apply.sh --no-certify` with a comment naming that input. The description, metadata and comment land and the claim is released; `needs decision` stays, or goes on with `--label 'needs decision'`. Not for an issue the person parks, which gets no write (below) |
 
 **When one decision becomes a chain of issues** (a shared rule changed once, with the sweeps and removals around it):
 
@@ -94,5 +96,5 @@ Rules that came out of getting them wrong:
 
 ## Ending
 
-Report what was certified, canceled, filed, handed over and left waiting, each with its id, and what is still being
-prepared. The claims are all released; an issue still assigned to you is a defect in the run.
+Report what was certified, decided and closed, canceled, filed, handed over and left waiting, each with its id, and
+what is still being prepared. The claims are all released; an issue still assigned to you is a defect in the run.

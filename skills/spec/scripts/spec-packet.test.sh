@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Regression suite for spec-packet.py. Fixture-pins: `check` on a complete packet, on one missing a section and
-# carrying a (decided:) marker and a `None` checkbox, and on a close whose draft builds nothing; `extract` joining a
-# hard-wrapped draft without changing its words, lifting each marked block to its own file, and reading a draft inside
-# a ````markdown fence; `original` answering MATCH, CHANGED and NO-ORIGINAL. linear-cli is a PATH shim.
+# carrying a (decided:) marker and a `None` checkbox, on a close whose draft builds nothing, and on a quoted original
+# holding a marker, a tmp/ path and the departure words (passing in the quote, failing above it and on an unquoted line
+# below it); `extract` joining a hard-wrapped draft without changing its words, lifting each marked block to its own
+# file, and reading a draft inside a ````markdown fence; `original` answering MATCH, CHANGED and NO-ORIGINAL. linear-cli
+# is a PATH shim.
 set -uo pipefail
 
 SCRIPT="$(cd "$(dirname "$0")" && pwd)/spec-packet.py"
@@ -177,6 +179,27 @@ python3 "$SCRIPT" check "$WORK/p/TT-4.md" > "$WORK/d.out"; ck "D check exit" 0 $
 python3 "$SCRIPT" extract "$WORK/p/TT-4.md" > /dev/null; ck "D extract exit" 0 $?
 ck "D starts at the template" "## Problem" "$(sed -n '1p' "$WORK/p/post/tt-4.md")"
 ck_lacks "D drops the fence" '````' "$WORK/p/post/tt-4.md"
+
+# E: the quoted original is the filed text, so what it holds is not the drafter's: a marker, a tmp/ path and the
+# departure words pass inside the quote, and each still fails above it or on an unquoted line below it.
+quoted_draft() { good_draft; printf '> Out of scope (decided: someone), see tmp/notes.md.\n> It deliberately departs from the rule.\n'; }
+{ head_sections draft; quoted_draft; tail_sections; } > "$WORK/p/TT-5.md"
+python3 "$SCRIPT" check "$WORK/p/TT-5.md" > "$WORK/e.out"; ck "E quoted check exit" 0 $?
+ck_has "E quoted verdict" "OK $WORK/p/TT-5.md disposition=draft decisions=2 checkboxes=3 blocks=0" "$WORK/e.out"
+python3 "$SCRIPT" extract "$WORK/p/TT-5.md" > /dev/null; ck "E extract exit" 0 $?
+printf '{"description":"The original text,\\non two lines.\\nOut of scope (decided: someone), see tmp/notes.md.\\n%s"}\n' \
+  "It deliberately departs from the rule." > "$WORK/live-TT-5.json"
+python3 "$SCRIPT" original TT-5 "$WORK/p/post/tt-5.md" > "$WORK/e.orig"; ck "E quoted original exit" 0 $?
+ck "E quoted original" "MATCH" "$(cat "$WORK/e.orig")"
+{ head_sections draft; quoted_draft | sed -e 's|^- Something else\.|- Else (decided: someone), see tmp/notes.md. It deliberately departs.|'
+  tail_sections; } > "$WORK/p/TT-6.md"
+python3 "$SCRIPT" check "$WORK/p/TT-6.md" > "$WORK/e2.out"; ck "E authored check exit" 2 $?
+ck_has "E authored marker" "draft carries a (decided:) marker" "$WORK/e2.out"
+ck_has "E authored tmp" "draft cites a tmp/ path" "$WORK/e2.out"
+ck_has "E authored departure" "draft says it deliberately departs" "$WORK/e2.out"
+{ head_sections draft; quoted_draft; printf '\nA note under the quote (decided: someone).\n'; tail_sections; } > "$WORK/p/TT-7.md"
+python3 "$SCRIPT" check "$WORK/p/TT-7.md" > "$WORK/e3.out"; ck "E unquoted-below check exit" 2 $?
+ck_has "E unquoted-below marker" "draft carries a (decided:) marker" "$WORK/e3.out"
 
 # original: the live description against the draft's quoted block, whitespace aside.
 printf '{"description":"The original text,\\non two lines."}\n' > "$WORK/live-TT-1.json"
