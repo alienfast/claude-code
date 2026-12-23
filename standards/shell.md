@@ -11,7 +11,8 @@ deterministic traps below with the fix in its message.
   `set -o pipefail`, or drop the pipe: `cmd > tmp/out.log 2>&1; echo "EXIT=$?"`.
 - A backgrounded call reports its *last* statement's status, so `cmd > log 2>&1; echo "EXIT=$?"` reports the `echo`
   and a command that died at 127 notifies as exit 0. Make the command the final statement, or capture and re-raise:
-  `rc=0; cmd > tmp/out.log 2>&1 || rc=$?; echo "EXIT=$rc" >> tmp/out.log; exit $rc`.
+  `rc=0; cmd > tmp/out.log 2>&1 || rc=$?; echo "EXIT=$rc" >> tmp/out.log; exit $rc`. The guard refuses the
+  backgrounded form that reads a status and ends on `echo`, `tail` or another reporter, in bash as in zsh.
 - `status` is a read-only synonym for `$?`: every `status=…`, `local status=` included, aborts the call, and it aborts
   *after* the captured command already ran, so a call that looks failed may have committed its side effect. Use
   `rc=$?`, and re-check external state before retrying a capture-then-check helper that died this way.
