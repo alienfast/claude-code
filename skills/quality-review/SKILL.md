@@ -368,14 +368,14 @@ sub-step 5's regression cap and sub-step 6's create-failure rule can downgrade a
    `suggested`, filing into the team default state when the state-name fallback would need to ask.
 
 **File every chosen item per [standards/linear-filing.md](../../standards/linear-filing.md)** — search before filing,
-`linear-create-child.sh` under `<ISSUE-ID>` (`-` when Step 1 resolved none), class labels and the severity priority at
+`linear-create-child.sh` under `<ISSUE-ID>` (`-` when Step 1 resolved none; its epic under the recipe's § 3 epic-scope rule), class labels and the severity priority at
 create, collision edges, `specified` last — one item at a time, in rendered order, in interactive and auto mode alike,
 for the Step 6 batch and for any ad-hoc mid-run filing. This skill's inputs to that recipe:
 
 - **Severity → priority and state.** Critical → 1, High → 2, Medium → 3; the severity tag belongs to the render above,
   never to the filed title. Priority 1–2 or a `security` class label files into `Planned` behind `--allow-planned`;
   everything else into `Backlog`. The `suggested` reply token is a reply, never a label.
-- **Provenance.** The parent is the issue under review. The body's `## Problem` is the finding told as a story and its
+- **Provenance.** The parent is the issue under review, or its epic under the recipe's § 3 epic-scope rule. The body's `## Problem` is the finding told as a story and its
   `## Evidence` carries the reviewer's verbatim text and `file:line`; a body whose criteria cite a measurement this run
   produced (a repro rate, a baseline count) ships the apparatus with it. Before filing a decision-shaped item, read the
   Decisions sections and `(decided: …)` markers on `<ISSUE-ID>` and every ancestor in its parent chain, per the recipe.
@@ -383,7 +383,7 @@ for the Step 6 batch and for any ad-hoc mid-run filing. This skill's inputs to t
   `terminated-with-open-items` (Step 5's option 2 reaches this sub-step) ends with `/auto` abandoning the parent In
   Progress and `stalled`, the blocker-that-never-ships that strands a child.
 - **Where each item lands in the verdict block.** Filed (a dedup's `<ID> (existing — evidence appended)` and every
-  helper annotation included) → `Deferred filed as issues`, with the `(sub-issues of <PARENT>)` suffix. A **create
+  helper annotation included) → `Deferred filed as issues`, with the `(sub-issues of <PARENT>)` suffix (`(sub-issues of <EPIC>; filed from <ISSUE-ID>)` for an epic-parented item). A **create
   failure** (the helper's `failed to create issue` family with no id on stdout) stops filing and **downgrades the run to
   `terminated-with-open-items`**, the same transition sub-step 5's regression cap uses, because the unfiled items have
   nowhere honest to go under a passing verdict: the filed prefix stays under `Deferred filed as issues` (the bare word

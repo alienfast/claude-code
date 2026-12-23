@@ -4,7 +4,8 @@ Every issue an agent files on its own initiative takes this recipe, whatever ski
 a `/finish` promise, a record a project convention asks for ("file the flake you re-ran past"), a boundary route-out,
 an ad-hoc follow-up noticed on the way out. A one-line convention that says *file it* names the trigger, never the
 procedure. Five obligations travel together, and a filing made outside the recipe routinely drops all five: search
-before filing; create through `linear-create-child.sh` under the originating issue; class labels and a priority at
+before filing; create through `linear-create-child.sh` under the originating issue (or its epic, when an epic's graph holds that issue
+only as a blocker, § 3); class labels and a priority at
 create; collision edges; a routing label last. The body shape and the label semantics are
 [issue-spec.md](issue-spec.md)'s. File items one at a time, in order, so a failure splits the set cleanly into filed,
 failed and never-attempted.
@@ -130,6 +131,25 @@ same call before anything else runs, is what the exit-status rules below branch 
   creates the issue, links the parent with `relations parent`, and verifies the link, failing hard on an orphan.
   `linear-cli issues create` has no `--parent` flag, and a hand-rolled create-then-link is skipped or silently fails
   when filing several in a row, so never hand-roll it. Parent linkage does not make the parent an epic.
+- **Parent inside an epic's scope**: when the originating issue is being built on an epic's integration branch, check
+  where the graph holds it before creating. The tell: `git config --get start.<originating-id-lowercased>.wt-source-branch`
+  prints a branch, and the live `<main-checkout>/tmp/fleet-deadline-<slug>.json` that records that `branch` names the
+  epic as its `scope`. Run
+  `~/.claude/scripts/epic-graph.sh <EPIC> | jq -r --arg id <ORIG> '(.members + .terminal)[] | select(.identifier == $id) | .kind'`.
+  - `root` or `descendant`: file under the originating issue, as above.
+  - `blocker`, or no row: the walk follows children only from the epic and the nodes it reached as descendants, so a
+    child filed under this issue is in no graph and `next-candidates.sh --root` never ranks it. When the fix builds on
+    code the branch holds and its base lacks (a path the Evidence names fails `git cat-file -e <base>:<path>`, or a
+    symbol it names greps empty there), file under the epic, and make the body's first line
+    `Filed from <ORIG>'s review; parented to <EPIC> so its fleet picks it up.`
+
+  The rest of the recipe still keys on the originating issue: § 4's parent→child `blocks` edge runs from it, never from
+  the epic (an epic is blocked by its own tail children, so `<EPIC> blocks <ID>` strands the filing for the epic's whole
+  life). The caller's record reads `(sub-issues of <EPIC>; filed from <ORIG>)`. After the create,
+  `~/.claude/scripts/epic-graph.sh --ids <EPIC> | grep -cx <ID>` prints 1. A `needs decision` filing keeps the
+  originating issue as its parent, since no agent picks it. (2026-11-26: a High bug whose fix built on a hook only the
+  integration branch held was filed under a blocker-only member; its filer ran `epic-graph.sh`, saw the parent absent
+  and filed anyway, and no pick of that epic took it until the retro re-parented it.)
 - **State**: `Backlog` by default; the human curates Planned. `Planned`, behind the leading `--allow-planned`, only for
   a Critical/High item (priority 1–2) or one taking the `security` class label; the flag is the audit record that the
   placement was asserted at file time. Never Triage: an omitted state lands in the team default, which on a
@@ -192,7 +212,8 @@ continue; each later create verifies itself independently.
 
 ## 4. Wire collision edges
 
-- **Parent → child**: `linear-cli relations add <PARENT> <ID> -r blocks` for every item that will be `specified`, hence
+- **Parent → child** (`<PARENT>` is the originating issue even when § 3 parented the filing to an epic):
+  `linear-cli relations add <PARENT> <ID> -r blocks` for every item that will be `specified`, hence
   fleet-pickable, while the parent is still in flight. The parent's work has not reached the source branch, and
   `next-candidates.sh` otherwise ranks a child of an In Progress parent best. The edge self-clears when `/finish` moves
   the parent to Ready For Release. Skip it for a `-` parent, a nesting-cap peer, a decision filing, and when the caller's

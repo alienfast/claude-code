@@ -22,7 +22,9 @@ approvals; never run it unattended.
 **Membership** (`scripts/epic-graph.sh`): the epic, its transitive descendants, and the transitive blockers of any
 member, non-terminal only, cross-team included. Dependents are not members — an outside issue a member blocks is enabled
 by the epic, not required by it — and neither are `related` partners; both are the **boundary** (Step 4). Membership is
-live, recomputed at every pick, so a child filed mid-run joins the pool and `/fleet-status` reports it as added since prep.
+live, recomputed at every pick, so a child filed mid-run under the epic or a descendant joins the pool (one filed under a
+blocker-only member does not, which is why [linear-filing.md](../../standards/linear-filing.md) § 3 files it under the
+epic) and `/fleet-status` reports it as added since prep.
 
 ## Arguments
 

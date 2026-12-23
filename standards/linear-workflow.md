@@ -204,7 +204,9 @@ applied, the autonomous-pickup gate, and which producer applies it when (§ Prod
 ## Spawned Issues Must Link to Their Parent
 
 Any Linear issue created as a follow-up from another issue's workflow (deferred items from `/quality-review`, sub-tasks
-from `/prd`, etc.) MUST be linked to its originating issue, through `~/.claude/scripts/linear-create-child.sh`, which
+from `/prd`, etc.) MUST be linked to its originating issue (or, inside an epic's scope where the graph holds that issue
+only as a blocker, to the epic, with the originating issue named in the body: [linear-filing.md](linear-filing.md) § 3),
+through `~/.claude/scripts/linear-create-child.sh`, which
 creates the issue, links the parent with `relations parent`, and verifies the link. Never hand-roll create-then-link: an
 un-verified second call is easy to skip when filing several issues in a row, easy to silently fail (the new issue already
 exists, so the workflow looks successful), and leaves the issue orphaned in Linear's UI. If the originating context has
