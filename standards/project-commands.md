@@ -20,6 +20,10 @@ disagree with CI.
 That fan-out is why "type checking is gated by `pnpm check`" is true even though no gate invokes
 `check-types` by name — and why a project whose `check` omits `check-types` is not actually type-gated.
 
+Where `check` runs under the per-checkout lock (`check-locked.sh`), a second `pnpm check` in the same checkout queues
+behind the first and says so on stderr with a `[check-lock]` line. That line is a wait, not a hang: let it run, and never
+wrap the command in a lock of your own.
+
 Direct invocation is correct only when no script covers what you need — a one-off flag, a single
 file, a diagnostic run.
 

@@ -32,6 +32,9 @@ A standardized project has all of:
 - The **standardized parallel `check` suite** — a `run-p -c --aggregate-output` lane set (`npm-run-all2`) covering at
   least check-types, check-biome, check-circular, check-clones, check-markdown, test and test-tools; read the current
   lanes live from the model repo's `check-unlocked` script (its `check` is a lock wrapper around it).
+- **One `pnpm check` per checkout** — `check` is `tools/scripts/check-locked.sh pnpm run check-unlocked`, so a second run
+  in the same checkout queues instead of rewriting the files the first one's write-mode lanes are reading; where `check`
+  drives a browser lane, that lane runs under `tools/scripts/output-watchdog.mjs`, which kills a run that has gone silent.
 - **`.ncurc.cjs`** cooldown aligned to pnpm's 7-day window.
 - **Renovate**, self-hosted — `renovate.json` adapted from the model repo's (`config:recommended`, a 7-day
   `minimumReleaseAge` equal to pnpm's cooldown, `@alienfast/**` exempt, one weekly batch with majors, an immediate
@@ -54,8 +57,9 @@ them** — never reproduce config from memory or freeze a snapshot.
 
 - **The model repo** — primary: the application monorepo the house configs are developed in. It is `private`,
   publishes nothing, and resolves `@alienfast/*` from public npm. Canonical for `pnpm-workspace.yaml`, `biome.jsonc`,
-  `.markdownlint-cli2.jsonc`, `.ncurc.cjs`, the `check` suite, the clone gate (`.jscpd.json`,
-  `.claude/rules/check-clones.mjs`, `tools/scripts/merge-jscpd-baseline.mjs` and their tests), `renovate.json` +
+  `.markdownlint-cli2.jsonc`, `.ncurc.cjs`, the `check` suite and its lock (`tools/scripts/check-locked.sh`,
+  `output-watchdog.mjs`), the clone gate (`.jscpd.json`, `.claude/rules/check-clones.mjs`,
+  `tools/scripts/merge-jscpd-baseline.mjs` and their tests), `renovate.json` +
   `.github/workflows/renovate.yml`, `.claude/update.sh`, and `.vscode/*`. This skill does not name it: **ask the user
   which checkout it is** with `AskUserQuestion`, once, before the first read from it, offering the checkouts under
   `~/projects` that carry both `renovate.json` and `.claude/rules/check-clones.mjs`. `<model>` in the references is the
@@ -95,7 +99,7 @@ Key signals: `PACKAGE_MANAGER`, `PACKAGE_MANAGER_PIN`, `LEFTOVER_PM_FILES`, `IS_
 `HAS_ESLINT`, `HAS_PRETTIER`, `HAS_LINT_STAGED`, `HAS_BIOME`, `BUNDLER`, `ALIENFAST_REGISTRY`,
 `IS_PUBLISHED`, `HAS_AUTO`, `HAS_OIDC_WORKFLOW`, `HAS_CHECK_SUITE`, `HAS_BUILD_IDE_SCRIPT`,
 `HAS_MADGE`/`HAS_MADGERC`, `HAS_JSCPD`/`HAS_JSCPD_BASELINE`/`HAS_CHECK_CLONES`/`HAS_JSCPD_MERGE_DRIVER`,
-`HAS_MARKDOWNLINT`, `HAS_COOLDOWN`, `HAS_NCURC`, `HAS_RENOVATE_CONFIG`/`HAS_RENOVATE_WORKFLOW`,
+`HAS_CHECK_LOCK`/`HAS_OUTPUT_WATCHDOG`, `HAS_MARKDOWNLINT`, `HAS_COOLDOWN`, `HAS_NCURC`, `HAS_RENOVATE_CONFIG`/`HAS_RENOVATE_WORKFLOW`,
 `HAS_PROJECT_UPDATE_SH`/`UPDATE_SH_RUNS_GLOBAL`/`UPDATE_SH_PULLS_CLAUDE`/`UPDATE_SH_LINTS`, `VSCODE_TASKS_CHECK_TYPES`.
 
 ### 2. Compute the gap

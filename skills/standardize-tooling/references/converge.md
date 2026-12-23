@@ -33,6 +33,7 @@ and `~/projects/vite-plugin-i18next-loader` the OIDC release template.
 | `.vscode/tasks.json` → `check-types` | `gltfjsx/.vscode/tasks.json` (single) or `<model>/.vscode/tasks.json` (mono matchers) |
 | `.jscpd.json`, `.claude/rules/check-clones.mjs`, `tools/scripts/merge-jscpd-baseline.mjs`, `tools/scripts/nodeRuntime.ts`, the two `tools/scripts/*.test.ts`, the `.gitattributes` line, the `prepare` registration | `<model>/…` at the same paths; `general-purpose/scripts/checks/check-clones.mjs` for the lane adapted to GitHub Actions and TypeScript only |
 | `.jscpd-baseline.json` | **never copied** — generated from the target's own tree by `node .claude/rules/check-clones.mjs --update` |
+| `tools/scripts/check-locked.sh`, `check-locked.test.ts`, the `check` → `check-unlocked` split; `tools/scripts/output-watchdog.mjs` where `check` drives a browser lane | `<model>/…` at the same paths |
 | `renovate.json`, `.github/workflows/renovate.yml` | `<model>/…` at the same paths |
 | `.claude/update.sh` | `<model>/.claude/update.sh` (the frame) |
 | tsdown, `auto`, OIDC workflow, `publishConfig` | see [publishing.md](publishing.md) |
@@ -224,6 +225,55 @@ the fingerprint baseline, the re-pairing filter, the accepted false greens — a
   next branch off `main` is charged with the clones those merges carried — measured as 48 vendored story pairs from a
   shared-package sync, red on a branch that touched none of them. Flip the order, the `unfiltered` wording and the base
   test's "ahead of a local main" arm together.
+
+## Check lock (one `pnpm check` per checkout)
+
+**Met when** `HAS_CHECK_LOCK=true`, and `HAS_OUTPUT_WATCHDOG=true` where `check` reaches a lane that drives a browser.
+
+**Source** — `<model>/tools/scripts/check-locked.sh`, `check-locked.test.ts` and `output-watchdog.mjs`, with the `check`,
+`check-unlocked` and story-lane scripts of `<model>/package.json` and that lane's `passThroughEnv` in
+`<model>/turbo.json`. Two checks in one checkout share the files the write-mode lanes rewrite (`biome check --write`,
+`markdownlint-cli2 --fix`); a worktree has files of its own and takes no part in the lock. The wrapper's docblock is the
+contract (what the lock protects, the bound on the wait, the reentrancy marker) and is read, not summarized here.
+
+### Apply
+
+- Copy `check-locked.sh` (executable) and rename its reentrancy marker to the target's own prefix
+  (`<PROJECT>_CHECKOUT_LOCK`) everywhere it is spelled: the script, its test, and the `passThroughEnv` of every turbo task
+  that runs under the lock. Rewrite the docblock's list of what two runs race on from the target's own lanes: the ones that
+  write or generate files.
+- Rename the `check` script to `check-unlocked` and make `check` the wrapper,
+  `"check": "tools/scripts/check-locked.sh pnpm run check-unlocked"`. Route every other script that must not overlap a
+  check in the checkout through the same wrapper (the model repo's standalone story runs), never a lock of its own.
+- Where `check` reaches a lane that drives a browser, copy `output-watchdog.mjs` and run that lane's command under it: a
+  run that goes silent is killed and exits 124, which is what keeps the lock's holder bounded. Set the default of
+  `WATCHDOG_NO_OUTPUT_SECONDS` from the longest quiet stretch of the target's own full lane, measured with other checks
+  running beside it, not from the model repo's number.
+- Copy `check-locked.test.ts` and keep the arms about the lock and the target's own script wiring; the arms that pin the
+  model repo's vitest and story configuration go. It spawns through `execa`, which the clone gate already added.
+- Then `pnpm test-tools`, and two `pnpm check` runs started together in one checkout: the second prints the
+  `[check-lock]` queue line and runs after the first.
+
+### Gotchas
+
+- **Whatever reads the lane list out of `scripts.check` now finds a wrapper.** Grep the target for readers of the `check`
+  script (a gate proving the CI matrix covers every lane, a documentation check) and make each follow the wrapper to
+  `check-unlocked`. `detect-state.sh` reported `HAS_CHECK_SUITE=false` on the model repo itself until it did.
+- The wrapper serializes only where `/usr/bin/lockf` exists and runs the command directly elsewhere. That is the intended
+  path for a CI runner, which never runs two checks in one checkout; a developer machine without `lockf` gets no lock
+  from it.
+- The marker reaches a lane turbo runs only through that task's `passThroughEnv` (turbo drops a variable the task does not
+  name); the wrapper's docblock says what the lane does without it. Keep the test arm that pins the entry.
+- **Decide `TURBO_CACHE_DIR`; do not copy it.** The model repo's wrapper exports it to a per-user directory named for
+  that project. turbo 2.11.14 already announces `using shared worktree cache` when run in a linked worktree, and not in
+  the main checkout, so there the export adds only separate clones, and exported from some entry points and not others it
+  splits the cache in two. Rename the directory and export it from every entry point that runs turbo, or drop it.
+  Either way a result computed in one checkout now replays in another: for each cached task, name what it reads that
+  differs between checkouts (a per-checkout env file, a port) and either hash it or set `"cache": false`.
+- **The model repo's story lane also scopes itself to the branch's changes and takes a machine-wide lock. Neither is part
+  of this target.** The scoping is tied to that project's own turbo inputs, and whether queueing browser lanes across
+  checkouts pays is measured per project: the same number of full lanes run at once and then queued, wall time and reds
+  for both.
 
 ## Renovate
 

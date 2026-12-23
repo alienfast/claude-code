@@ -107,7 +107,22 @@ emit HAS_OIDC_WORKFLOW "$oidc"
 
 # --- check suite & tooling ---------------------------------------------------
 check="$(field scripts.check)"
-emit HAS_CHECK_SUITE "$([[ "$check" == *run-p* && "$check" == *check-biome* ]] && echo true || echo false)"
+# Every script name `check` reaches, plus the token `run-p` when one of them fans out with it. The lanes are not always in
+# `check` itself: a lock wrapper keeps them one script down (`check-locked.sh pnpm run check-unlocked`), and an aggregate
+# lane holds a run-p list of its own.
+check_lanes=" $(node -e '
+  const { scripts = {} } = require(process.argv[1]);
+  const seen = new Set();
+  const walk = (name) => {
+    if (seen.has(name) || !Object.hasOwn(scripts, name)) return;
+    seen.add(name);
+    for (const token of scripts[name].split(/[\s;&|"\x27]+/)) walk(token);
+  };
+  walk("check");
+  const fansOut = [...seen].some((name) => /(^|\s)run-p(\s|$)/.test(scripts[name]));
+  process.stdout.write([...seen, ...(fansOut ? ["run-p"] : [])].join(" "));
+' "$PKG") "
+emit HAS_CHECK_SUITE "$([[ "$check_lanes" == *" run-p "* && "$check_lanes" == *" check-biome "* ]] && echo true || echo false)"
 emit HAS_BUILD_IDE_SCRIPT "$([[ -n "$(field scripts.build:ide)" ]] && echo true || echo false)"
 emit HAS_NPM_RUN_ALL "$({ has_dep npm-run-all2 || has_dep npm-run-all; } && echo true || echo false)"
 emit HAS_MADGE "$({ has_dep madge || [[ -f "$TARGET/.madgerc" ]] || [[ -n "$(field scripts.check-circular)" ]]; } && echo true || echo false)"
@@ -121,11 +136,24 @@ emit HAS_NCURC "$([[ -n "$(first_glob "$TARGET"/.ncurc.cjs "$TARGET"/.ncurc.js)"
 # check suite, and the baseline's merge driver both attached in .gitattributes and registered by `prepare`.
 emit HAS_JSCPD "$({ has_dep jscpd && [[ -f "$TARGET/.jscpd.json" ]]; } && echo true || echo false)"
 emit HAS_JSCPD_BASELINE "$([[ -f "$TARGET/.jscpd-baseline.json" ]] && echo true || echo false)"
-emit HAS_CHECK_CLONES "$([[ "$check" == *check-clones* && -n "$(field scripts.check-clones)" ]] && echo true || echo false)"
+emit HAS_CHECK_CLONES "$([[ "$check_lanes" == *" check-clones "* && -n "$(field scripts.check-clones)" ]] && echo true || echo false)"
 driver="false"
 if [[ -f "$TARGET/.gitattributes" ]] && grep -qE '\.jscpd-baseline\.json[[:space:]]+merge=jscpd-baseline' "$TARGET/.gitattributes" \
    && [[ "$(field scripts.prepare)" == *merge.jscpd-baseline.driver* ]]; then driver="true"; fi
 emit HAS_JSCPD_MERGE_DRIVER "$driver"
+
+# --- Check lock --------------------------------------------------------------
+# The watchdog is owed only where `check` reaches a lane that can hang without output (a browser lane), so
+# HAS_OUTPUT_WATCHDOG=false is a gap only in such a target.
+# Both are found by the path a script spells, since a target keeps its tool scripts where it likes.
+lock_script=""
+read -ra check_words <<<"$check"
+for word in "${check_words[@]:-}"; do
+  [[ "$word" == *check-locked.sh ]] && { lock_script="$word"; break; }
+done
+emit HAS_CHECK_LOCK "$([[ -n "$lock_script" && -f "$TARGET/$lock_script" ]] && echo true || echo false)"
+watchdog_script="$(grep -oE '[^ "]*output-watchdog\.mjs' "$PKG" | head -1 || true)"
+emit HAS_OUTPUT_WATCHDOG "$([[ -n "$watchdog_script" && -f "$TARGET/$watchdog_script" ]] && echo true || echo false)"
 
 # --- Renovate ----------------------------------------------------------------
 # Config at any of Renovate's file locations, and the self-hosted job (the house shape runs renovatebot/github-action).
