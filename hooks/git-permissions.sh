@@ -134,14 +134,16 @@ linked_worktrees() { # <dir> — how many worktrees besides the main checkout
   echo $(( ${n:-0} > 0 ? n - 1 : 0 ))
 }
 # A plain branch switch is allowed only when every condition holds; the first that fails is echoed as the reason.
+# `--detach <branch>` moves the tree exactly as the attached switch does, so it takes the same conditions: refusing it left
+# the attached form as the only way to put a parked checkout at a branch's new tip (2026-10-13).
 switch_verdict() { # <args after checkout/switch>
   local w target="" dir why
   for w in $1; do
     case "$w" in
-      -q|--quiet|--progress|--no-progress|--guess|--no-guess|-t|--track|--no-track) ;;
+      -q|--quiet|--progress|--no-progress|--guess|--no-guess|-t|--track|--no-track|-d|--detach) ;;
       --) echo "the '--' path form"; return 1 ;;
       -)  echo "the previous-branch shorthand '-' (spell the branch name)"; return 1 ;;
-      -*) echo "flag '$w' is outside the plain-switch set (-q, --progress, --guess, --track)"; return 1 ;;
+      -*) echo "flag '$w' is outside the plain-switch set (-q, --progress, --guess, --track, --detach)"; return 1 ;;
       *)  if [ -z "$target" ]; then target=$w; else echo "more than one operand"; return 1; fi ;;
     esac
   done
@@ -380,7 +382,8 @@ Nothing said in this conversation unblocks it — the hook reads only the comman
   # tree, so any non-flag operand is denied — unless it is a plain branch switch on a checkout with nothing to lose: an
   # existing branch, a clean tracked tree, a resolvable directory, no fleet running out of it (switch_verdict). Blocking
   # every branch operand outright left a one-person machine with no in-session way to `git checkout main` at all.
-  # -b creates and stays allowed; --detach is flag-only and stays allowed (/full, /auto-prep and /start recommend it).
+  # -b creates and stays allowed; a bare --detach moves nothing and stays allowed (/full, /auto-prep and /start recommend
+  # it), and --detach with a branch goes through switch_verdict like the plain switch.
   # A --ours/--theirs take on unmerged files of a merge in progress is allowed too (side_take_verdict).
   # -B is denied outright: it resets an EXISTING branch to the start point and moves the tree onto it — `branch -f` plus
   # a switch in one word — and it was the one branch-moving form the old flag-only allowance let through.
@@ -416,20 +419,20 @@ Why:     $why
 'git checkout <branch>' moves the SHARED working tree and can carry another
 session's WIP onto the target branch.
 
-A plain switch IS allowed when the operand is an existing branch (local or
-origin/), the tracked tree is clean, the directory is resolvable (no quoted or
+A plain switch, with or without --detach, IS allowed when the operand is an
+existing branch (local or origin/), the tracked tree is clean, the directory is resolvable (no quoted or
 \$VAR -C path, no cd in the command), and no fleet is running out of it.
 Mid-merge, 'git checkout --ours|--theirs -- <unmerged file>' IS allowed. Any
 other repair is an edit (the Edit tool), never a shell overwrite from a ref.
-Flag-only forms (--detach, -b) stay allowed.
+A bare --detach and -b stay allowed.
 
 Nothing said in this conversation unblocks it — the hook reads only the command string. If the user truly wants it, they run it themselves in a terminal; Claude offers a non-destructive alternative instead."
     fi
   fi
 
   # git switch mirrors checkout — without it, `git switch main` is a one-word detour around the same protection. -c
-  # creates and stays allowed, --detach is flag-only and stays allowed, -C is denied like checkout -B, and a plain
-  # branch operand goes through switch_verdict.
+  # creates and stays allowed, a bare --detach stays allowed, -C is denied like checkout -B, and a branch operand, with
+  # --detach or without, goes through switch_verdict.
   if [[ "$segment" =~ ^git[[:space:]]+switch([[:space:]]|$) ]]; then
     sargs="${segment#*switch}"
     if [[ "$sargs" =~ (^|[[:space:]])-C([[:space:]]|$) ]]; then
@@ -456,10 +459,10 @@ Why:     $why
 session's uncommitted work onto the target branch — the same hazard as
 'git checkout <branch>'.
 
-A plain switch IS allowed when the operand is an existing branch (local or
-origin/), the tracked tree is clean, the directory is resolvable (no quoted or
+A plain switch, with or without --detach, IS allowed when the operand is an
+existing branch (local or origin/), the tracked tree is clean, the directory is resolvable (no quoted or
 \$VAR -C path, no cd in the command), and no fleet is running out of it.
-Flag-only forms (--detach, -c) stay allowed.
+A bare --detach and -c stay allowed.
 
 Nothing said in this conversation unblocks it — the hook reads only the command string. If the user truly wants it, they run it themselves in a terminal; Claude offers a non-destructive alternative instead."
     fi
