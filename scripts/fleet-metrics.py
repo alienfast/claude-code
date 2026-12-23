@@ -37,7 +37,9 @@ iterations — were added 2026-12-09; older rows carry none. `seven_day_points` 
 (the trend's `wk/h`), the weekly meter's movement, was added 2026-12-18; older rows carry none. Since 2026-12-19 the JSON
 `no_pick` objects count an epic run's `In flight:` waits as `inflight_ticks`, apart from `untagged_ticks`, which until then
 included them; no history-row field moved. `paused_session_hours` and `paused_share` (the trend's `ps%`), the hours sessions sat
-paused before a pick on a refused or nearly spent API, were added 2026-12-23; older rows carry none.)
+paused before a pick on a refused or nearly spent API, were added 2026-12-23; older rows carry none. `unpriced_models`, the
+models with no PRICES row, was added the same day: a row naming one leaves its tokens out of every dollar field. An older row
+carries no mark either way — at least nine, recorded before claude-fable-5-2 was priced on 2026-12-18, read 3-18% low.)
 
 WHAT IT READS
   <checkout>/tmp/auto-state-<runKey>.json   run bookkeeping written by /auto Step 4
@@ -3175,6 +3177,7 @@ def main():
         "session_hours": None,  # filled below once session_hours exists
         "shipped": len(all_shipped),
         "est_cost_usd": round(fleet_cost, 2),
+        "unpriced_models": sorted(unpriced),
         "cost_per_shipped_usd": cost_per_shipped,
         "output_tokens_per_shipped": out_per_shipped,
         "usd_per_mtok_output": round(fleet_cost / total_out * 1e6, 2) if total_out else None,
@@ -3812,7 +3815,8 @@ def main():
                     f"({len(all_shipped)} shipped)" if all_shipped else "no shipped issues to normalize against")
         think = (f"main-loop thinking ≈ {100 * fleet_think:.0f}% of its output tokens (residual estimate)"
                  if fleet_think is not None else "main-loop thinking share unmeasurable")
-        unpriced_note = f" · excluded from $ (no price row): {', '.join(sorted(unpriced))}" if unpriced else ""
+        unpriced_note = (f" · excluded from $ (no price row): {', '.join(sorted(unpriced))} — add each to PRICES "
+                         "(scripts/fleet-metrics.py) and re-run in this retro, which replaces the trend row" if unpriced else "")
         print(f"\n**Cost estimate** — ${fleet_cost:,.2f} at list prices (input + cache + output; cache "
               f"writes at the 1h-TTL rate) · {per_ship} · {think}{unpriced_note}\n")
         print(tests_line + "\n")
@@ -4126,9 +4130,10 @@ def main():
             mark = " ←" if r.get("session_set") == headline["session_set"] and not args.all else ""
             fs = (r.get("fleet_start") or "?")[:16].replace("T", " ")
             ktok = round(r["output_tokens_per_shipped"] / 1000) if r.get("output_tokens_per_shipped") else None
+            usd = "≥${}" if r.get("unpriced_models") else "${}"
             print(f"| {fs}{mark} | {cell(r.get('sessions'))} | {cell(r.get('session_hours'))} | "
-                  f"{cell(r.get('shipped'))} | {cell(r.get('cost_per_shipped_usd'), '${}')} | "
-                  f"{cell(ktok)} | {cell(r.get('usd_per_mtok_output'), '${}')} | "
+                  f"{cell(r.get('shipped'))} | {cell(r.get('cost_per_shipped_usd'), usd)} | "
+                  f"{cell(ktok)} | {cell(r.get('usd_per_mtok_output'), usd)} | "
                   f"{pct(r.get('subagent_final_row_share'))} | "
                   f"{cell(r.get('avg_cycles'))} | {cell(r.get('findings_per_review'))} | "
                   f"{cell(r.get('crit_high_per_review'))} | {pct(r.get('plan_origin_share'))} | "
@@ -4150,6 +4155,9 @@ def main():
               "lever). sub-final% is the share of "
               "subagent messages whose final usage row was written: below 100% that row's ktok/issue is a "
               "floor and its $/Mtok out a ceiling, and a `-` is a row measured before the gauge existed. "
+              "A `≥` on the two dollar cells is a fleet that used a model with no price row: its cost is in neither figure, "
+              "while its output is in $/Mtok out's divisor, so both read low (with sub-final% also below 100%, $/Mtok out is "
+              "bounded on neither side); a row recorded before 2026-12-23 carries no mark either way. "
               "ex/ship, vt/ship and st/ship are the tests-per-shipped gauges: the net rspec examples, vitest tests and story "
               "exports the fleet's landed ships added, per measured ship, and a `-` is a row recorded before the gauge (or that "
               "column) existed. ins/ship and t/kloc, appended after 5h% so earlier columns keep their positions, size-normalize them: "

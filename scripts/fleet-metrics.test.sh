@@ -1960,6 +1960,10 @@ ck "price: unpriced list"                          "['claude-opus-5-9']" "$(q22 
 ck_has "price: opus 5.6 at 4/20/0.20"              "| main | claude-opus-5-6 | 100,000 | 12% | \$3.40 |" "$MD22"
 ck_has "price: sonnet 5.6 at 2/10/0.10"            "| main | claude-sonnet-5-6 | 100,000 | 12% | \$1.70 |" "$MD22"
 ck "price: fleet total"                            "21.1" "$(q22 "d['est_cost_usd']")"
+# The trend row outlives the footer, so it carries the gap itself; the trend fixture's fully priced fleet is the control.
+ck "price: history row names the unpriced model"   "['claude-opus-5-9']" "$(q22 "[r for r in d['history'] if r['session_set'] == 'pri00001'][0]['unpriced_models']")"
+ck_has "price: trend dollar cells read as floors"  "| 1 | ≥\$21.1 | 800 | ≥\$26.3" "$MD22"
+ck_lacks "price: a priced fleet's cells carry no mark" "| ≥\$" "$MD11"
 
 # ---- 23. resolved findings with no tag in the block: named with their path, and whether tags sit elsewhere ----
 # TT-61's tags were written under a `## Findings by cycle` section below the block, TT-62 carries none at all; TT-60
