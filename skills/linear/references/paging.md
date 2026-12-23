@@ -31,8 +31,9 @@ cut on the rest is refused instead of read as the whole list.
 ## Gotcha 26 — a rate-limited answer is invisible behind `2>/dev/null`
 
 linear-cli puts the whole error envelope on STDERR and leaves stdout empty. Linear's window is per USER: 2,500
-requests/hour on an API key (`X-RateLimit-Requests-Remaining` rides on every response; the complexity budget beside it
-binds only once pages grow, gotcha 25), shared by every session, script and launchd job on the machine. Spent, the API answers HTTP 400 with
+requests/hour on an API key (`X-RateLimit-Requests-Remaining` rides on every response; the complexity budget beside it,
+3,000,000 points an hour, runs out first once requests average over 1,200 points: a grown page, gotcha 25, or a batch,
+below), shared by every session, script and launchd job on the machine. Spent, the API answers HTTP 400 with
 `extensions.code: "RATELIMITED"`, which `-o json` relays as a `{"code":4,"details":{"errors":[…]}}` envelope on stderr
 and table mode as `Error: HTTP 400 Bad Request: Rate limit exceeded. Only 2500 requests are allowed per 1 hour`. A
 capture that discards stderr reads that as an empty page or a missing issue, and a 2-second retry cannot help against
@@ -45,6 +46,16 @@ request, with `$key` from the config file `linear-cli config show` names:
 ```bash
 curl -s -D - -o /dev/null -H "Authorization: $key" -H 'Content-Type: application/json' --data '{"query":"{ viewer { id } }"}' https://api.linear.app/graphql | grep -i x-ratelimit
 ```
+
+**Many issues by id are one request per batch, never one per issue.** From one team, filter:
+`issues(filter:{team:{key:{eq:"PL"}}, number:{in:[…]}}, first:N)`, as `next-candidates.sh` reads ancestors, 250 small
+rows a request. An id it does not return is absent with no error, so compare the ids. Across teams, alias:
+`query($i0:String!,$i1:String!){n0:issue(id:$i0){…} n1:issue(id:$i1){…}}` with `-v i0=PL-1 -v i1=BF-2`. One id that does
+not exist fails that whole query, error on stderr and stdout empty. A rate-limited batch looks the same on stdout, so
+rule out `RATELIMITED` first, then read that batch's ids singly. Either way one query may cost at most 10,000 points:
+`epic-graph.sh`'s node costs 341 with `children(first:250)`, so it sends 25 at a time. Batching saves requests, not
+points: about 350 such batches spend the hour's 3,000,000, so read a set once and reuse it. (2026-12-23: one request per
+issue made one epic graph cost 139, re-read before every pick by six sessions, and that spent the hourly limit.)
 
 ## Gotcha 11 — `Argument Validation Error` means a malformed identifier reached the API
 
@@ -61,5 +72,5 @@ and retry one pair by hand.
 The same write as one plain command runs: three `relations remove <uuid>` calls in a `for` loop (with `set --`
 word-splitting) came back `Blocked by classifier`, and each re-issued as its own single-command Bash call printed
 `Relation removed`. The denial reads as a refusal of the write itself, and the natural response is to stop and hand
-the commands to the user — retry once as a plain command first. Issue Linear writes one per Bash call (loops are fine
-for reads) and confirm with a follow-up `relations list` / `issues get --no-cache`.
+the commands to the user — retry once as a plain command first. Issue Linear writes one per Bash call (the classifier lets
+a read loop run; gotcha 26 has what one costs) and confirm with a follow-up `relations list` / `issues get --no-cache`.

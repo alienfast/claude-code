@@ -11,11 +11,14 @@
 # and --ids. Membership never depends on discovery order: a grandchild that blocks the root (EP-80)
 # and a deep descendant that blocks an earlier sibling (EP-90) keep their subtrees and their
 # `descendant` kind, and a blocker outside the tree (EP-100) brings in its own blockers and never
-# its children.
+# its children. A level is read in batches of 25 nodes a request (EP-200's 60 children), a batch
+# Linear refuses is read node by node, and a rate-limited answer ends the walk at once with exit 4.
 #
-# Isolation: linear-cli is a PATH shim dispatching on the `id=` variable and logging every fetch
-# and its arguments; HOME points at an empty dir so the script's cargo-bin PATH prepend cannot
-# resurrect the real CLI.
+# Isolation: linear-cli is a PATH shim dispatching on the `id=` variable of a single read or the
+# `i0=`, `i1=`… variables of a batch, logging every node asked for, every request and its arguments.
+# Its error envelopes go to stderr with stdout empty, as the real CLI's do (measured 2026-10-16 and
+# 2026-12-23). HOME points at an empty dir so the script's cargo-bin PATH prepend cannot resurrect
+# the real CLI.
 set -uo pipefail
 
 SCRIPT="$(cd "$(dirname "$0")" && pwd)/epic-graph.sh"
@@ -104,21 +107,55 @@ node XT-100 "outside blocker with children" Backlog backlog XT '[]' null "$(kids
 node XT-101 "child of an outside blocker" Backlog backlog XT '[]' XT-100 '[]' '[]' '[]'
 node XT-102 "blocker of the blocker" Backlog backlog XT '[]' null '[]' "[$(rel blocks XT-100)]" '[]'
 
+# EP-200: 60 children, so the level under the root takes three batches; its last child holds one child of its own.
+many=(); for ((n = 201; n <= 260; n++)); do many+=("EP-$n"); node "EP-$n" "child $n" Done completed EP '[]' EP-200 '[]' '[]' '[]'; done
+node EP-200 "epic with many children" Planned unstarted EP '[{"name":"epic"}]' null "$(kids "${many[@]}")" '[]' '[]'
+node EP-260 "last child"      Planned unstarted EP '[]' EP-200 "$(kids EP-261)" '[]' '[]'
+node EP-261 "under the last child" Backlog backlog EP '[]' EP-260 '[]' '[]' '[]'
+# EP-300: two children, one of them unreadable to this key. Linear answers a batch holding a missing issue with the error alone, no node of it.
+node EP-300 "epic with a missing child" Planned unstarted EP '[{"name":"epic"}]' null "$(kids EP-5 EP-GONE)" '[]' '[]'
+# EP-310: a title that quotes both error envelopes is an answer like any other.
+node EP-310 "Rate limit exceeded, then Entity not found" Planned unstarted EP '[{"name":"epic"}]' null "$(kids EP-311 EP-312)" '[]' '[]'
+node EP-311 "Rate limit exceeded" Backlog backlog EP '[]' EP-310 '[]' '[]' '[]'
+node EP-312 "Entity not found"    Backlog backlog EP '[]' EP-310 '[]' '[]' '[]'
+
+# Marker files in $FIX: `refuse-batches` answers every batch as Linear answers a query over its complexity ceiling, `ratelimit-after-<n>` answers every
+# request past the nth with the rate-limit envelope.
 cat > "$WORK/bin/linear-cli" <<EOF
 #!/bin/bash
 FIX="$FIX"
 LOG="$WORK/fetch.log"
 ARGS="$WORK/args.log"
-id=""
-for a in "\$@"; do case "\$a" in id=*) id="\${a#id=}" ;; esac; done
-printf '%s\n' "\$id" >> "\$LOG"
+ids=()
+batch=0
+for a in "\$@"; do
+  case "\$a" in
+    id=*) ids+=("\${a#id=}") ;;
+    i[0-9]*=*) ids+=("\${a#*=}"); batch=1 ;;
+  esac
+done
 printf '%s\n' "\$*" >> "\$ARGS"
-case "\$id" in
-  EP-FAIL) exit 1 ;;
-esac
-if [ -f "\$FIX/\$id.json" ]; then cat "\$FIX/\$id.json"; exit 0; fi
-printf '%s\n' '{"code":2,"details":[{"message":"Entity not found: Issue","path":["issue"]}],"error":true,"message":"GraphQL error"}'
-exit 2
+for id in "\${ids[@]}"; do printf '%s\n' "\$id" >> "\$LOG"; done
+for m in "\$FIX"/ratelimit-after-*; do
+  if [ -e "\$m" ] && [ "\$(grep -c . "\$ARGS")" -gt "\${m##*-}" ]; then
+    printf '%s\n' '{"code":4,"details":{"errors":[{"extensions":{"code":"RATELIMITED","statusCode":429,"type":"ratelimited"},"message":"Rate limit exceeded. Only 2500 requests are allowed per 1 hour."}]},"error":true,"message":"HTTP 400 Bad Request","retry_after":null}' >&2
+    exit 4
+  fi
+done
+if [ "\$batch" -eq 1 ] && [ -e "\$FIX/refuse-batches" ]; then
+  printf '%s\n' '{"code":1,"details":{"errors":[{"extensions":{"code":"INPUT_ERROR","statusCode":400},"message":"Query too complex"}]},"error":true,"message":"HTTP 400 Bad Request","retry_after":null}' >&2
+  exit 1
+fi
+for id in "\${ids[@]}"; do
+  if [ "\$id" = EP-FAIL ]; then exit 1; fi
+  if [ ! -f "\$FIX/\$id.json" ]; then
+    printf '%s\n' '{"code":2,"details":[{"message":"Entity not found: Issue","path":["issue"]}],"error":true,"message":"GraphQL error"}' >&2
+    exit 2
+  fi
+done
+if [ "\$batch" -eq 0 ]; then cat "\$FIX/\${ids[0]}.json"; exit 0; fi
+files=(); for id in "\${ids[@]}"; do files+=("\$FIX/\$id.json"); done
+jq -sc '{data: (to_entries | map({key: "n\(.key)", value: .value.data.issue}) | from_entries)}' "\${files[@]}"
 EOF
 chmod +x "$WORK/bin/linear-cli"
 
@@ -232,6 +269,49 @@ ck "outside blocker with children: exit" "0" "$rc"
 ck "outside blocker with children: blocker chain followed, children not members" '["EP-100","EP-101","XT-100","XT-102"]' "$(j "$OUT13" '[.members[].identifier]')"
 ck "outside blocker with children: kinds" '["root","descendant","blocker","blocker"]' "$(j "$OUT13" '[.members[].kind]')"
 ck_lacks "outside blocker with children: its child is never fetched (XT-101)" "XT-101" "$WORK/fetch.log"
+
+# ---- requests: a level is read in batches ----
+OUT14="$WORK/many.json"
+rc=$(run "$OUT14" EP-200)
+ck "60 children: exit" "0" "$rc"
+ck "60 children: members" '["EP-200","EP-260","EP-261"]' "$(j "$OUT14" '[.members[].identifier]')"
+ck "60 children: every shipped child is on record, in child order" '[59,"EP-201","EP-259"]' "$(j "$OUT14" '[(.terminal | length), .terminal[0].identifier, .terminal[-1].identifier]')"
+ck "60 children: 62 nodes read once each" "62 " "$(grep -c . "$WORK/fetch.log") $(sort "$WORK/fetch.log" | uniq -d)"
+ck "60 children: in 5 requests (root, 25 + 25 + 10, grandchild)" "5" "$(grep -c . "$WORK/args.log")"
+ck "60 children: no request asks for more than 25 nodes" "25" "$(grep -o 'n[0-9]*:issue(id:' "$WORK/args.log" | sed 's/^n//; s/:.*//' | sort -n | tail -1 | awk '{print $1 + 1}')"
+
+touch "$FIX/refuse-batches"
+OUT15="$WORK/refused.json"
+rc=$(run "$OUT15" EP-1)
+ck "refused batches: exit 0, read node by node" "0" "$rc"
+ck "refused batches: the same graph" "" "$(diff "$OUT" "$OUT15")"
+rm -f "$FIX/refuse-batches"
+
+OUT16="$WORK/gone.json"
+rc=$(run "$OUT16" EP-300)
+ck "missing child in a batch: exit 2 (fail closed)" "2" "$rc"
+ck "missing child in a batch: nothing on stdout" "0" "$(wc -c < "$OUT16" | tr -d ' ')"
+ck_has "missing child in a batch: names the missing one, not its batch sibling" "EP-GONE (reached as descendant from the graph) does not exist" "$OUT16.err"
+
+OUT17="$WORK/quoted.json"
+rc=$(run "$OUT17" EP-310)
+ck "titles that quote the error text: exit 0" "0" "$rc"
+ck "titles that quote the error text: members" '["EP-310","EP-311","EP-312"]' "$(j "$OUT17" '[.members[].identifier]')"
+
+# ---- Linear's rate limit: exit 4 at once, whichever read meets it, and nothing read again ----
+OUT18="$WORK/limited.json"
+touch "$FIX/ratelimit-after-0"
+rc=$(run "$OUT18" EP-200)
+ck "rate limit on the root: exit 4" "4" "$rc"
+ck "rate limit on the root: nothing on stdout" "0" "$(wc -c < "$OUT18" | tr -d ' ')"
+ck_has "rate limit on the root: names RATELIMITED" "Linear rate limit (RATELIMITED)" "$OUT18.err"
+ck "rate limit on the root: not retried" "1" "$(grep -c . "$WORK/args.log")"
+mv "$FIX/ratelimit-after-0" "$FIX/ratelimit-after-1"
+rc=$(run "$OUT18" EP-200)
+ck "rate limit on a batch: exit 4" "4" "$rc"
+ck "rate limit on a batch: nothing on stdout" "0" "$(wc -c < "$OUT18" | tr -d ' ')"
+ck "rate limit on a batch: its nodes are not read singly" "4" "$(grep -c . "$WORK/args.log")"
+rm -f "$FIX/ratelimit-after-1"
 
 OUT7="$WORK/badid.json"
 rc=$(run "$OUT7" foo)

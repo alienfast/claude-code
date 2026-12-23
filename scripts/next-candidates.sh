@@ -282,8 +282,8 @@ warn_ratelimited_walk() {
 # ---------- epic scope ----------
 
 # The graph is resolved before the teams: its members decide which teams must be fetched. Its
-# refusals propagate (exit 1 for a usage-class refusal, 2 for a fetch failure) — a scoped run
-# never degrades to the unscoped pool.
+# refusals propagate (exit 1 for a usage-class refusal, 4 for Linear's rate limit, 2 for any other
+# fetch failure) — a scoped run never degrades to the unscoped pool.
 graph_file="$tmpdir/graph.json"
 members_file="$tmpdir/members.json"
 graph_teams=""
@@ -293,7 +293,7 @@ if [ -n "$root" ]; then
   if [ "$rc" -ne 0 ]; then
     cat "$tmpdir/graph.err" >&2
     echo "ERROR: --root $root: the epic graph is unavailable — refusing to rank an unscoped pool in its place" >&2
-    [ "$rc" -eq 1 ] && exit 1
+    case "$rc" in 1 | 4) exit "$rc" ;; esac
     exit 2
   fi
   jq -c '[.members[].identifier]' "$graph_file" > "$members_file"
