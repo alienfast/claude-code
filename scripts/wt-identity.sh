@@ -835,6 +835,14 @@ wt_owner_alive() {
     WTID_OWNER_ALIVE="released"
     return 3
   fi
+  _wtid_owner_tuple_alive
+}
+
+# The liveness half of wt_owner_alive, over whatever owner tuple is loaded (WTID_OWNER_SESSION, WTID_OWNER_JOB_DIR, WTID_OWNER_PID,
+# WTID_OWNER_PID_START). Same WTID_OWNER_ALIVE verdicts and returns, bar `released`, which is a worktree's own state. lib/merge-turn.sh
+# judges a recorded session by it, so a merge turn and a worktree claim never disagree about whether a session is gone.
+_wtid_owner_tuple_alive() {
+  WTID_OWNER_ALIVE="unknown"
   # Session-scoped probe first (BF-1103): the daemon's per-session job dir answers for THIS owner where the
   # pid tier answers only for the fleet root it is shared with — a done session's worktree must read dead
   # while the root still lives, and a live session's must read alive when its stamp carries a blank or

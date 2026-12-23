@@ -70,7 +70,7 @@ not track working-tree files, and `git fsck --lost-found` cannot recover discard
 |---|---|
 | `git reset` in any mode but `--soft` | bare `git reset` and `git reset HEAD~1` are `--mixed`; `--soft` moves HEAD only |
 | `git restore <files>` | `--staged` is allowed |
-| `git checkout` / `git switch` with an operand | a `<file>` destroys the file, a `<branch>` moves the shared tree. Allowed only as a plain switch with nothing to lose: an existing branch, a clean tracked tree, a resolvable directory (the payload `cwd` or a literal `-C`), no fleet running out of the checkout. `-B` and `switch -C` are blocked outright; `--detach`, `-b`, `-c` are allowed |
+| `git checkout` / `git switch` with an operand | a `<file>` destroys the file, a `<branch>` moves the shared tree. Allowed only as a plain switch with nothing to lose: an existing branch, a clean tracked tree, a resolvable directory (the payload `cwd` or a literal `-C`), no fleet running out of the checkout. `--detach <branch>` takes the same conditions. `-B` and `switch -C` are blocked outright; a bare `--detach`, `-b` and `-c` are allowed |
 | `--ours` / `--theirs` | only on files git lists as unmerged in a merge in progress; elsewhere it overwrites from the index. An unattended `/finish` resolves conflicts with the Edit tool, except a generated file whose project rule regenerates it after taking one side (a migration journal or snapshot): there it takes that side per file, as the rule says |
 | `git clean -f` / `-fd` | `-n` / `--dry-run` is the sanctioned preview |
 | `git stash` mutating forms | `drop`, `clear`, `branch` always; bare, `push`, `pop`, `apply` whenever a second party can be on the stack (a linked worktree, a running fleet). `list` / `show` always allowed |

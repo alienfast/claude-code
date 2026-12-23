@@ -71,8 +71,9 @@ Steering is per pick: each session's `/auto` runs `~/.claude/scripts/auto-fork-k
 every `/full auto wt` dispatch, pointing the per-issue `start.<id>.wt-source-branch` key at the epic marker's branch (the
 script's header documents the key). Every fleet pick forks from the branch and every `/finish merge` advances it ref-only,
 while the human's own `/start wt` still forks from the checkout's branch. A team-scoped or targeted `/auto` runs the same
-script without an epic, and it scans the live epic markers for the fleet whose `members` list the issue — so a member
-another fleet picks first still lands on its epic's branch. A checkout ON the integration branch launches with a `WARN`:
+script without an epic, and it scans the live epic markers for the fleet the issue is a member of, by the recorded
+`members` and then by the epic's live graph — so a member another fleet picks first, or one filed after the launch, still
+lands on its epic's branch. A checkout ON the integration branch launches with a `WARN`:
 merges then fast-forward its tree and defer to the merge queue while it is dirty — check out the base.
 
 After the fleet, `~/.claude/scripts/epic-pr.sh <EPIC-ID>` opens the PR from `branch` onto `base`, and `/pr-update <PR#>`

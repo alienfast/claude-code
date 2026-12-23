@@ -7,8 +7,8 @@
 # its exit code, dry-run emitting nothing, apply's phase order (triage → states → default state → labels → views →
 # favorites) with ${TEAM_ID}/${TEAM_NAME} substituted, a team-scoped view moved to the workspace level, view retirement
 # (export carrying it forward from the same source's previous model, apply deleting only a shared retired view), conflicts
-# surviving apply until fixed in the fixture, state position compared as order within a type, rename, the disabled-account
-# hint, and the unknown-team abort. HOME is an
+# surviving apply until fixed in the fixture, state position compared as order within a type, the release line for a team
+# that has Ready for Release, rename, the disabled-account hint, and the unknown-team abort. HOME is an
 # empty dir so the script's cargo-bin PATH prepend cannot resurrect the real CLI.
 set -uo pipefail
 
@@ -224,7 +224,7 @@ chmod +x "$WORK/bin/linear-cli"
 
 run() { # run <outfile> <args...> — runs the script under the shim; echoes exit code
   local out="$1"; shift
-  PATH="$WORK/bin:$JQ_DIR:/usr/bin:/bin" HOME="$WORK/home" LINEAR_TEAM= LINEAR_CLI_PROFILE= "$SCRIPT" "$@" > "$out" 2>&1
+  PATH="$WORK/bin:$JQ_DIR:/usr/bin:/bin" HOME="$WORK/home" LINEAR_TEAM="${T_TEAM:-}" LINEAR_DEPLOYED_STATES="${T_DEPLOYED:-}" LINEAR_CLI_PROFILE= "$SCRIPT" "$@" > "$out" 2>&1
   echo $?
 }
 
@@ -345,6 +345,10 @@ ck "T5 default state resolved to the Backlog id" 1 "$(grep '^teamUpdate' "$LINEA
 ck_has "T5 result shows the surviving conflict" "not converged" "$WORK/t5.out"
 n_before=$(wc -l < "$LINEAR_SHIM_LOG" | tr -d ' ')
 
+# T13 the release line, on the state apply just created and on every later check; it never moves the exit code
+ck_has "T13 apply's result says the project owes a release step" "release: WARN — TT has Ready for Release and this project declares no LINEAR_DEPLOYED_STATES" "$WORK/t5.out"
+ck_not "T13 a team with no Ready for Release says nothing" "release:" "$WORK/t3.out"
+
 # T6 fix the conflict in Linear (fixture) → check converges; apply is a no-op
 jq '.data.issueLabels.nodes |= map(if .name == "specified" then .team = null else . end)' "$LINEAR_SHIM_FIX/tgt/labels.json" > "$WORK/l.tmp" && mv "$WORK/l.tmp" "$LINEAR_SHIM_FIX/tgt/labels.json"
 rc=$(run "$WORK/t6.out" check --team TT --profile tgt --model "$MODEL"); ck "T6 check converges after the conflict is fixed" 0 "$rc"
@@ -354,8 +358,19 @@ ck_re  "T6 personal retired view survives as extra" 'VIEW +extra +  Ops: Old Boa
 ck_re  "T6 the team's own view survives as extra" 'VIEW +extra +  Ops: Custom' "$WORK/t6.out"
 ck_not "T6 no delete planned once converged" "VIEW     delete" "$WORK/t6.out"
 ck_re  "T6 favorites read back as ok" 'FAVORITE +ok +  Ops: Simple$' "$WORK/t6.out"
+ck_has "T13 a converged check still warns" "release: WARN — TT has Ready for Release" "$WORK/t6.out"
+rc=$(T_DEPLOYED="Done" run "$WORK/t13a.out" check --team TT --profile tgt --model "$MODEL"); ck "T13 declared: exits 0" 0 "$rc"
+ck_has "T13 declared: names the states" "release: the project declares LINEAR_DEPLOYED_STATES=Done" "$WORK/t13a.out"
+ck_not "T13 declared: no warning" "WARN" "$WORK/t13a.out"
+rc=$(T_DEPLOYED=" , " run "$WORK/t13b.out" check --team TT --profile tgt --model "$MODEL"); ck "T13 blank list: exits 0" 0 "$rc"
+ck_has "T13 a blank list declares nothing" "release: WARN" "$WORK/t13b.out"
+rc=$(T_TEAM=tt run "$WORK/t13c.out" check --profile tgt --model "$MODEL"); ck "T13 the project's own team, lowercase: exits 0" 0 "$rc"
+ck_has "T13 the project's own team is checked" "release: WARN — TT has" "$WORK/t13c.out"
+rc=$(T_TEAM=ZZ T_DEPLOYED=Done run "$WORK/t13d.out" check --team TT --profile tgt --model "$MODEL"); ck "T13 another project's team: exits 0" 0 "$rc"
+ck_has "T13 another project's team is not judged by this one's variable" "release: not checked — this session's project works team ZZ" "$WORK/t13d.out"
 rc=$(run "$WORK/t6b.out" apply --team TT --profile tgt --model "$MODEL"); ck "T6 apply on a converged team exits 0" 0 "$rc"
 ck_has "T6 apply is a no-op" "converged: nothing to do" "$WORK/t6b.out"
+ck_has "T13 an apply with nothing to do warns too" "release: WARN — TT has Ready for Release" "$WORK/t6b.out"
 ck "T6 no further mutations" "$n_before" "$(wc -l < "$LINEAR_SHIM_LOG" | tr -d ' ')"
 
 # T6c a preferences-only drift re-sends the FULL object (an update replaces, never merges) and touches nothing else

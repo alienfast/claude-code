@@ -309,12 +309,14 @@ note, or when the top candidate's blocker must be live in production rather than
 
 **Point the fork key first, in every mode.** Epic-scoped: `~/.claude/scripts/auto-fork-key.sh set <ISSUE-ID> <EPIC-ID>`
 reads that epic's marker. Team-scoped or targeted: `~/.claude/scripts/auto-fork-key.sh set <ISSUE-ID>` scans the live
-epic markers for the fleet whose `members` list the issue, so a member this run claims before the epic's own fleet does
-still lands on the epic's branch (first picker wins; `skills/fleet-launch/SKILL.md` § Several fleets in one checkout).
+epic markers for the fleet the issue is a member of — by the `members` recorded at the launch, then by the epic's live
+graph — so a member this run claims before the epic's own fleet does, or one filed after the launch, still lands on the
+epic's branch (first picker wins; `skills/fleet-launch/SKILL.md` § Several fleets in one checkout).
 Carry its `FORK-KEY:` line into the summary sentence. With an integration `branch` recorded it sets
 `start.<id-lower>.wt-source-branch`, so `/start wt` forks from that branch's ref and `/finish merge` advances it
-ref-only; the main checkout never moves. `FORK-KEY: none …` (no marker, no fleet listing the issue, no branch, or a
-`WARN` that the recorded branch is missing locally) is not an error — the pick forks from the checkout's branch. Exit 1
+ref-only; the main checkout never moves. `FORK-KEY: none …` (no marker, no fleet holding the issue, no branch, or a
+`WARN` that the recorded branch is missing locally or an epic's live graph could not be read) is not an error — the pick
+forks from the checkout's branch. Exit 1
 (a `/fleet-sequence` holds this issue's key) → do not dispatch; a transient `SKIPPED-BLOCKED` with the script's message.
 
 Call `Skill(skill: "full", args: "auto wt [pr] <ISSUE-ID>")` — `pr` only when the invocation carried the literal

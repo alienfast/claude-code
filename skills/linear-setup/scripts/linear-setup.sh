@@ -18,6 +18,10 @@
 # never archives or renames on its own, and converges: a second run plans zero mutations. plan.jq beside this script
 # owns the diff.
 #
+# `check` and `apply` also say whether the project has declared how Ready for Release empties (release_note): every ship
+# parks there, and only a release step of the project's own takes one out. The line never changes the exit code — `apply`
+# cannot supply that step.
+#
 # --profile is passed through to linear-cli; without it linear-cli's own selection applies (LINEAR_CLI_PROFILE, then the
 # config's `current`). The header line prints the organization the API actually answered for — read it before `apply`.
 #
@@ -41,7 +45,7 @@ REQUIRED_STATES=("Triage" "Backlog" "Planned" "In Progress" "Ready for Release" 
 # workspace, so they are left out.
 PREF_FIELDS="layout viewOrdering viewOrderingDirection issueGrouping issueSubGrouping issueNesting showCompletedIssues showParents showSubIssues showSubTeamIssues showTriageIssues showEmptyGroups showEmptyGroupsBoard showEmptyGroupsList showEmptySubGroups showEmptySubGroupsBoard showEmptySubGroupsList closedIssuesOrderedByRecency fieldId fieldStatus fieldPriority fieldDateCreated fieldDateUpdated fieldAssignee fieldEstimate fieldPullRequests fieldDueDate fieldLabels fieldProject fieldCycle fieldMilestone"
 
-usage() { sed -n '2,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,28p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 die() { echo "ERROR: $*" >&2; exit 2; }
 
 SUB="${1:-}"
@@ -146,6 +150,23 @@ print_plan() { # $1 actions
 summary() { # $1 actions → prints counts; returns 0 when nothing is missing/drifted/retired/conflicting
   jq -r '"  ok \(map(select(.op=="ok"))|length) · create \(map(select(.op=="create"))|length) · update \(map(select(.op=="update"))|length) · delete \(map(select(.op=="delete"))|length) · conflict \(map(select(.op=="conflict"))|length) · extra \(map(select(.op=="extra"))|length)"' <<<"$1"
   jq -e 'map(select(.op == "create" or .op == "update" or .op == "delete" or .op == "conflict")) | length == 0' <<<"$1" >/dev/null
+}
+
+# release_note <snapshot> — on a team that has Ready for Release, whether the project declares LINEAR_DEPLOYED_STATES, the
+# states its own release step moves a shipped issue to. The variable is the session's project's, so it says nothing about
+# another project's team.
+release_note() {
+  local mine declared
+  [ -n "$(resolve_id "$1" states "Ready for Release")" ] || return 0
+  mine="$(printf '%s' "${LINEAR_TEAM:-}" | tr '[:lower:]' '[:upper:]')"
+  declared="$(printf '%s' "${LINEAR_DEPLOYED_STATES:-}" | tr -d '[:space:],')"
+  if [ -n "$mine" ] && [ "$mine" != "$TEAM" ]; then
+    echo "release: not checked — this session's project works team $mine; run the check from $TEAM's project to see whether it declares LINEAR_DEPLOYED_STATES"
+  elif [ -n "$declared" ]; then
+    echo "release: the project declares LINEAR_DEPLOYED_STATES=$LINEAR_DEPLOYED_STATES — its release step moves shipped issues there from Ready for Release"
+  else
+    echo "release: WARN — $TEAM has Ready for Release and this project declares no LINEAR_DEPLOYED_STATES: every ship parks there and nothing here takes one out. The project owes a release step of its own (standards/linear-workflow.md § Terminal States); once it runs, set env.LINEAR_DEPLOYED_STATES in the project's .claude/settings.json"
+  fi
 }
 
 mutate_ok() { # $1 envelope $2 payload field — dies unless success:true
@@ -289,7 +310,7 @@ cmd_export() {
 
 cmd_check() {
   local snap actions; snap=$(fetch_snapshot); header "$snap"; actions=$(plan "$snap")
-  print_plan "$actions"
+  print_plan "$actions"; release_note "$snap"
   if summary "$actions"; then echo "converged: nothing to create, update or delete"; exit 0; fi
   echo "gaps remain — run: linear-setup.sh apply --team $TEAM${PROFILE:+ --profile $PROFILE}"; exit 1
 }
@@ -299,7 +320,7 @@ cmd_apply() {
   echo "plan:"; print_plan "$actions"
   local n; n=$(jq 'map(select(.op == "create" or .op == "update" or .op == "delete")) | length' <<<"$actions")
   if [ "$DRY" = 1 ]; then summary "$actions" || true; echo "dry-run: $n mutation(s) would run; nothing changed"; exit 0; fi
-  if [ "$n" = 0 ]; then summary "$actions" && { echo "converged: nothing to do"; exit 0; } || { echo "nothing to apply, but conflicts remain (fix in Linear, then re-run check)"; exit 1; }; fi
+  if [ "$n" = 0 ]; then release_note "$snap"; summary "$actions" && { echo "converged: nothing to do"; exit 0; } || { echo "nothing to apply, but conflicts remain (fix in Linear, then re-run check)"; exit 1; }; fi
   echo "applying:"
   # Phase 1 — triage on (Linear mints the Triage state itself). Phase 2 — states. Phase 3 — everything that depends on
   # states existing (default state) or on other labels existing (groups before children), then views, retired ones deleted
@@ -320,7 +341,7 @@ cmd_apply() {
   # Other scripts resolve states through linear-cli's Statuses cache (linear skill gotcha #23) — a state minted seconds
   # ago is invisible to them until it expires or is cleared.
   lc cache clear >/dev/null 2>&1 || true
-  echo "result:"; snap=$(fetch_snapshot); actions=$(plan "$snap"); print_plan "$actions"
+  echo "result:"; snap=$(fetch_snapshot); actions=$(plan "$snap"); print_plan "$actions"; release_note "$snap"
   if summary "$actions"; then echo "converged"; exit 0; fi
   echo "not converged — the rows above that are not ok remain"; exit 1
 }

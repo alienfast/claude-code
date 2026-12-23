@@ -23,6 +23,11 @@
 # clean re-merge converges on the next pass; a conflicting one exits 2 for
 # worktree resolution and re-invocation.
 #
+# A merge refused because source had moved (exit 5, or a conflict's exit 2) holds the next turn on that source branch
+# while its session checks the combined tree, and a merge that asks behind a turn is told whose it is and exits 6 before
+# anything is merged. So one ship is refused for that reason at most once, however many are ready together. Turns are
+# kept by lib/merge-turn.sh: they end when the holder lands, stops or dies, or after a time limit.
+#
 #   <message-file> is a markdown/text file whose contents become the merge
 #   commit message ONLY in the divergent case (source moved during the
 #   worktree's life). The common case fast-forwards with no merge commit. The
@@ -79,6 +84,9 @@
 #       re-invokes; the re-run finds source already contained and finalizes. Printed as
 #       MERGED-SOURCE:. Same-file siblings ship in parallel on the strength of this gate
 #       (standards/issue-spec.md § Certification includes collision edges).
+#   6 — another merge holds the turn on this source branch. Nothing was merged; the issue has a place in
+#       the line when a session is running this. Printed as WAITING-TURN:, naming the issue it waits for.
+#       The caller runs scripts/merge-turn.sh wait <wt-dir> in the background and re-invokes when it returns.
 
 set -eo pipefail
 
@@ -134,6 +142,22 @@ message_file="$4"
 # The worktree dir is always .claude/worktrees/<issue-lower>, so its basename is
 # the issue slug used as the merge-queue marker key (and uppercased for display).
 issue_slug=$(basename "$wt_dir")
+issue_upper=$(printf '%s' "$issue_slug" | tr '[:lower:]' '[:upper:]')
+
+# shellcheck source=/dev/null
+. "$HOME/.claude/lib/merge-turn.sh"
+# Only a refusal (2, 5) or a wait (6) keeps this worktree's place in the line: every other end is a landing, or a stop
+# that would hold the siblings for a session that is not coming back.
+trap 'rc=$?; case "$rc" in 2|5|6) ;; *) mt_drop "$wt_dir" || true ;; esac; exit "$rc"' EXIT
+turn_seq=""   # this worktree's place, once the turn check has read it
+
+# The refusal's other half: siblings wait while this session checks the combined tree. Under the lock, past the turn
+# check, so nothing stands ahead of it.
+hold_turn() {
+  [ -n "$turn_seq" ] || turn_seq=$(mt_next_seq "$repo_common")
+  mt_take "$wt_dir" "$turn_seq" "$source_branch" "$issue_upper" gating || return 0
+  echo "TURN: $issue_upper lands next on $source_branch. Other merges into it wait, for at most $((MT_GATE_SECS / 60)) minutes; stopping short of the landing? $HOME/.claude/scripts/merge-turn.sh release '$wt_dir'" >&2
+}
 
 # Self-enqueue this deferred merge so the local drainer (merge-queue.sh) retries it
 # until it lands. Best-effort: a queue-tooling hiccup must never fail the merge.
@@ -211,6 +235,7 @@ assert_no_ours_discards() {
   echo "Remedy IN THE WORKTREE: regenerate these artifacts from the merged sources (the project's documented schema/codegen regeneration), then:" >&2
   echo "  git -C '$wt_dir' add <files> && git -C '$wt_dir' commit -m 'Regenerate merged artifacts'" >&2
   echo "Then re-run /finish merge. If the discard is genuinely intended, re-run with _FM_SKIP_OURS_GUARD=1." >&2
+  hold_turn
   exit 2
 }
 
@@ -222,6 +247,7 @@ assert_no_ours_discards() {
 merged_source_exit() {
   echo "MERGED-SOURCE: $source_branch merged cleanly into $worktree_branch in the worktree ($(git -C "$wt_dir" rev-parse --short HEAD))." >&2
   echo "Run the project check gate from '$wt_dir' on the merged tree, then re-run /finish merge. (Lock released; main checkout untouched.)" >&2
+  hold_turn
   exit 5
 }
 
@@ -464,8 +490,32 @@ fi
 no_code=0
 if [ "$(git rev-list --count "$source_branch..$worktree_branch" 2>/dev/null || echo x)" = 0 ]; then
   no_code=1
-  issue_upper=$(printf '%s' "$issue_slug" | tr '[:lower:]' '[:upper:]')
   echo "NO-CODE: $issue_upper — $worktree_branch carries no commits beyond $source_branch; nothing to merge (the issue changed no file, or its work already landed on $source_branch)."
+fi
+
+# The turn check, before the catch-up merge: a merge that has to wait takes in source once, when its turn comes, instead
+# of once per landing ahead of it. It holds a branch that needs no catch-up too, since landing it would move source under
+# the check the holder is running. A NO-CODE branch moves nothing and waits for nobody.
+repo_common=$(mt_common_dir .)
+if [ "$no_code" = 0 ] && turn_record=$(mt_record "$wt_dir"); then
+  mt_prune "$repo_common" "$source_branch" "$turn_record"
+  if mt_read "$turn_record"; then turn_seq="$MT_SEQ"; fi
+  if mt_ahead "$repo_common" "$source_branch" "$turn_record" "$turn_seq"; then
+    holder="$MT_ISSUE"
+    if [ "$MT_STATE" = gating ]; then
+      why="its merge was refused at $(mt_clock "$MT_SINCE") because the branch had moved, and its session is checking the combined tree"
+    else
+      why="it is next in the line"
+    fi
+    echo "WAITING-TURN: $issue_upper waits for $holder to land on $source_branch — $why. Nothing merged; lock released; main checkout untouched." >&2
+    [ -n "$turn_seq" ] || turn_seq=$(mt_next_seq "$repo_common")
+    if mt_take "$wt_dir" "$turn_seq" "$source_branch" "$issue_upper" waiting; then
+      echo "Run in the background: $HOME/.claude/scripts/merge-turn.sh wait '$wt_dir' — then re-run /finish merge when it returns. The place lapses after $((MT_WAIT_SECS / 60)) minutes without it." >&2
+    else
+      echo "No session is running this merge, so it takes no place in the line; it can be tried again once $holder has landed." >&2
+    fi
+    exit 6
+  fi
 fi
 
 # Bring the worktree branch up to source's tip, resolving in the worktree if
@@ -478,6 +528,7 @@ if [ "$no_code" = 0 ] && ! git merge-base --is-ancestor "$source_branch" "$workt
     echo "Then re-run /finish merge. (No lock needed — the worktree is private to this session.)" >&2
     echo "Conflicted files (worktree-relative):" >&2
     git -C "$wt_dir" diff --name-only --diff-filter=U >&2
+    hold_turn
     exit 2
   fi
   assert_no_ours_discards
@@ -517,6 +568,7 @@ while [ "$no_code" = 0 ]; do
       echo "Then re-run /finish merge." >&2
       echo "Conflicted files (worktree-relative):" >&2
       git -C "$wt_dir" diff --name-only --diff-filter=U >&2
+      hold_turn
       exit 2
     fi
     assert_no_ours_discards

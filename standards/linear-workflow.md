@@ -47,17 +47,20 @@ that depend on it can begin. The remaining steps (review, PR merge, automated de
 implementation dependencies. A review kick-back moves the issue out of In Review, which reinstates its blocks
 automatically.
 
-**Done is reached by the release sweep, or directly when there is no release to wait for.** Acme's
-`linearRelease` runs after every production deploy and moves an issue from Ready For Release to Done when a commit
-**subject** in the deployed range names it, then moves an `epic` parent to Done once every child is settled; a commit
-whose subject omits the id, or a fix carried inside another issue's commit, is invisible to it (`/finish` Step 7's
-classification covers both). An issue that ships no repository change has nothing a deploy could find, so `/finish`
-moves it to Done itself (`mark-ready-for-release.sh --done`), and an epic whose children are all Done, Canceled or
-Duplicate goes to Done rather than Ready For Release. An epic with an unticked required box in its own description is
-not closed by its children: the script names the boxes and leaves it, and `mark-ready-for-release.sh --epic <ID>` closes
-it once a person has checked and ticked them. A team whose workflow has no Ready For Release state runs no
-batched release at all, so every ship there lands in Done — the same script falls through to it, in every `/finish`
-mode and in the merge-queue drainer, and prints the state it reached.
+**Done is reached by the release sweep, or directly when there is no release to wait for.** The sweep is the project's
+own: nothing in `~/.claude` empties Ready For Release, because a step that must run with no laptop open belongs in the
+project's CI. A project whose team has the status and no sweep fills it for good (measured 2026-12-10 on three projects
+with none: 321, more than 250 and 17 issues); `/linear-setup check` warns until the project declares the states its
+sweep reaches in `LINEAR_DEPLOYED_STATES`. The shape to copy: acme's `linearRelease` runs after every production deploy
+and moves an issue from Ready For Release to Done when a commit **subject** in the deployed range names it, then moves
+an `epic` parent to Done once every child is settled; a commit whose subject omits the id, or a fix carried inside
+another issue's commit, is invisible to it (`/finish` Step 7's classification covers both). An issue that ships no
+repository change has nothing a deploy could find, so `/finish` moves it to Done itself (`mark-ready-for-release.sh
+--done`), and an epic whose children are all Done, Canceled or Duplicate goes to Done rather than Ready For Release. An
+epic with an unticked required box in its own description is not closed by its children: the script names the boxes and
+leaves it, and `mark-ready-for-release.sh --epic <ID>` closes it once a person has checked and ticked them. A team whose
+workflow has no Ready For Release state runs no batched release at all, so every ship there lands in Done — the same
+script falls through to it, in every `/finish` mode and in the merge-queue drainer, and prints the state it reached.
 
 **A certified Planned issue whose blockers are all resolved is the directive to work it now.** A human's hold lives in
 the structure the ranker reads — state, labels, `blocks` edges; prose in a comment ("run this after PR X merges",

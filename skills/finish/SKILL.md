@@ -495,7 +495,11 @@ of this gate.
   with `Edit`, gate, commit, re-invoke).
 - **5** — `MERGED-SOURCE:`, the merged-tree gate. A frozen reinstall when the merge moved `pnpm-lock.yaml` (the
   reference's § The merged tree's install), then `pnpm check` from `<WT_DIR>`; green → re-invoke the same line (it
-  finalizes, or returns 5 or 2 again if source moved meanwhile); red → the reference's exit-5 handler.
+  finalizes, or returns 5 or 2 again if source moved meanwhile); red → the reference's exit-5 handler. An exit 2 or 5
+  holds the next turn on the source branch, so a stop short of the landing releases it first
+  (`~/.claude/scripts/merge-turn.sh release '<WT_DIR>'`).
+- **6** — `WAITING-TURN:`, another merge lands first. Run `~/.claude/scripts/merge-turn.sh wait '<WT_DIR>'` with
+  `run_in_background: true`, end the turn without a tag, and re-invoke the same line when it returns 0.
 
 #### `ACTION=pr`
 
@@ -586,6 +590,6 @@ Read each at the step that names it; none is loaded otherwise.
 - [`references/verdict-overrides.md`](references/verdict-overrides.md) — Step 8, when the verdict is not a fresh pass:
   per-branch prompts, override comments, the `re-run` dispatch, terminators.
 - [`references/merge-exit-codes.md`](references/merge-exit-codes.md) — Step 9 merge, when `finish-merge.sh` exits 1, 2,
-  3 or 5: `GENERATED-DISCARD:` measurement, conflict resolution, the merged-tree gate.
+  3, 5 or 6: `GENERATED-DISCARD:` measurement, conflict resolution, the merged-tree gate, turns on the source branch.
 - [`references/pr-mode.md`](references/pr-mode.md) — Step 9 `pr`, once the base resolves: labels, title and body from the
   diff, `gh pr create`, the transition, the closing message.

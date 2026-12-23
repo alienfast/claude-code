@@ -63,7 +63,8 @@ is always safe to run):
 The drainer prints one line per marker: `DRAINED` (merged, marker removed — with a `CLEANUP-FAILED:`
 suffix when the merge landed but the worktree could not be removed; the leftover is the reaper's to
 report, not a failed merge), `STILL-BLOCKED` (transient, will retry), `NEEDS-RESOLUTION` (conflict —
-needs you), `NEEDS-GATE` (merged, the check gate needs you), or `HARD-FAIL`. Surface those lines and
+needs you), `NEEDS-GATE` (merged, the check gate needs you), `WAITING-TURN` (another merge into that
+branch lands first; tried again on the next pass, nothing to do), or `HARD-FAIL`. Surface those lines and
 summarize.
 
 ### Resolving a `NEEDS-RESOLUTION` entry (conflict)
@@ -93,7 +94,9 @@ blind would find source already merged and finalize past the check.
    the merge broke the combination: fix it in the worktree and commit.
 3. Re-drain that issue: `~/.claude/scripts/merge-queue.sh drain '<ISSUE-ID>'` — the single-issue
    drain is the explicit re-run that bypasses the skip. On success the marker is removed and the
-   worktree torn down.
+   worktree torn down. If source moved again, this drain is refused once more and then holds the next
+   turn on the branch for your session: gate the new merged tree and re-drain, or give the turn up
+   with `~/.claude/scripts/merge-turn.sh release '<wt_dir>'`.
 
 ## Installing the drainer
 

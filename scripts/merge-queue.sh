@@ -32,6 +32,8 @@
 #         5 → flag needs_gate + notify               (NEEDS-GATE: source merged cleanly into the
 #             worktree; a session must run the project check on the merged tree — the bulk drain
 #             skips the marker from then on, and only the single-issue drain re-runs it)
+#         6 → another merge holds the turn on the source branch (lib/merge-turn.sh); the marker stays as it
+#             is and no attempt is counted, since nothing is stuck      (WAITING-TURN)
 #         1 → flag hard_failed + notify              (HARD-FAIL)
 #   list [repo_root]
 #       Human-readable table of pending markers (one repo, or all registered).
@@ -248,6 +250,11 @@ process_marker() {
         update_marker "$marker" '.notified_state = "needs_gate"'
         notify "Merge gated: $issue" "Source merged into the worktree; run the project check there, then /merge-queue $issue."
       fi
+      ;;
+    6)
+      # needs_gate is left as it stands: the holder's landing moves source, so the next run merges it in and gates again.
+      update_marker "$marker" ".last_attempt_at = \"$(now_iso)\" | .last_attempt_epoch = $(now_epoch) | .last_reason = \"waiting for another merge's turn on $source_branch\""
+      echo "WAITING-TURN: $issue — behind another merge on $source_branch; tried again on the next pass"
       ;;
     *)
       update_marker "$marker" ".hard_failed = true | .last_attempt_at = \"$(now_iso)\" | .last_attempt_epoch = $(now_epoch) | .last_reason = \"hard failure (exit $rc) — see merge-queue drain log\""

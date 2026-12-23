@@ -94,6 +94,21 @@ locked; pushes, Linear updates and `gh pr create` run in parallel. On a conflict
 lock. The finalize re-verifies under the lock that the worktree branch still descends from source's current tip and
 re-merges any new delta, looping until it converges, so it never fast-forwards a stale branch.
 
+### A refused merge holds the next turn
+
+The check of a merged tree runs with the lock released, so a sibling landing meanwhile used to make it worthless, with no
+bound on how often (2026-12-23: eight refusals across five ships cost 105 minutes of repeated checks). So a merge
+refused because source had moved holds the next turn on that source branch, and a merge that asks behind it exits 6
+(`WAITING-TURN:`) before anything is merged and takes a place in line, in the order they asked. A waiting session runs
+`scripts/merge-turn.sh wait <wt-dir>` in the background, which holds no lock, and re-runs the merge when it returns. Each
+ship is therefore refused at most once for that reason, unless source moves by some other route.
+
+A turn is a record in the worktree's own git directory (`lib/merge-turn.sh`). It ends when the merge lands or is
+released, when the worktree or the holding session is gone, or 45 minutes after the refusal, about twice the longest
+check and wait measured; a place in line lapses after 10 minutes with nobody waiting in it. The launchd drainer respects
+turns and takes none, since no session would be checking the tree the others wait for. `scripts/merge-turn.sh list`
+shows the line.
+
 ### Transient blocks are deferred, never forced
 
 A merge blocked by a condition that clears on its own exits 3 (distinct from 1, hard failure, and 2, conflict),
