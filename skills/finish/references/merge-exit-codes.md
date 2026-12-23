@@ -33,8 +33,9 @@ recorded at exit 0 (SKILL.md Step 9's exit-0 sub-step 5).
 
 Surface the script's output and stop; attempt no recovery. These are setup problems the user resolves: source branch
 missing, worktree gone or on the wrong branch, worktree mid-unrelated-operation or carrying uncommitted tracked changes,
-merge unverifiable. Terminal line: `BLOCKED-ON-REVIEW: <ISSUE-ID> — <reason from the script>. <recovery>.` Run no further
-bash. Transient blocks are exit 3, never 1.
+merge unverifiable, or an `epic/*`/`seq/*` source branch whose PR already merged with none open. Terminal line:
+`BLOCKED-ON-REVIEW: <ISSUE-ID> — <reason from the script>. <recovery>.` Run no further bash. Transient blocks are exit 3,
+never 1.
 
 ## 3 — transient block, deferred to the merge queue
 

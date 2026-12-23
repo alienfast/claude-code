@@ -19,6 +19,7 @@
 #                                      epic-scoped, plus backlog: true under a `backlog` launch —
 #                                      the runway then counts with --backlog-fallback (fleet-launch.sh)
 #   epic-graph.sh (scoped fleets)      the live membership, for the shipped/remaining/added burn-down
+#   gh (optional, scoped fleets)       whether an epic/* or seq/* integration branch's PR has merged with none open
 #   tmp/auto-state-*.json              per-session ledgers: shipped/canceled/failed, mode
 #   .claude/worktrees/ + worktree-identity/ sidecars   in-flight issues, session ownership
 #   linear-cli (optional)              issue state/title joins, failed/canceled cross-check,
@@ -184,6 +185,7 @@ fi
 # sessions ship or cancel them (with their state). One resolved outside the fleet's ledgers — an
 # interactive pickup, a session that never wrote one — counts as shipped only.
 scope=""
+stranded=""   # subjects a spent integration branch holds and its base lacks; the Shipped cross-check reads it
 [ -s "$marker" ] && scope=$(jq -r '.scope // empty' "$marker" 2>/dev/null || true)
 if [ -n "$scope" ]; then
   s_branch=$(jq -r '.branch // empty' "$marker")
@@ -191,6 +193,40 @@ if [ -n "$scope" ]; then
   printf '**Scope:** epic %s' "$scope"
   [ -n "$s_branch" ] && printf ' — integration branch `%s`%s' "$s_branch" "${s_base:+ (forked from \`$s_base\`; ships as one PR onto it)}"
   printf '\n\n'
+  # A merged PR with none open from the integration branch: what the branch holds beyond its base has nothing to carry it there. Silent without gh.
+  case "$s_branch" in
+    epic/*|seq/*)
+      if [ -n "$s_base" ]; then
+        . "$SCRIPT_DIR/../lib/lint.sh"   # run_bounded
+        # A file, not $(…): run_bounded's fallback leaves a sleeper holding its stdout, and a substitution waits out the whole bound.
+        prs=$(mktemp) || prs=""
+        spent=""
+        if (cd "$main_checkout" && run_bounded 15 gh pr list --head "$s_branch" --state all --json number,state,mergedAt,headRefOid) >"$prs" 2>/dev/null; then
+          spent=$(jq -r 'if any(.[]; .state == "OPEN") then empty
+            else [.[] | select(.state == "MERGED")] | max_by(.number) // empty | "\(.number) \(.mergedAt) \(.headRefOid)" end' "$prs" 2>/dev/null) || spent=""
+        fi
+        rm -f "$prs"
+        if [ -n "$spent" ]; then
+          read -r pr_n pr_at pr_head <<< "$spent"
+          base_ref="$s_base"
+          git -C "$main_checkout" rev-parse --verify --quiet "refs/remotes/origin/$s_base" >/dev/null && base_ref="origin/$s_base"
+          # What the PR carried is excluded by its head, not by the base: a squash or rebase merge puts none of those commits on the base.
+          carried=""
+          git -C "$main_checkout" rev-parse --verify --quiet "$pr_head^{commit}" >/dev/null && carried="^$pr_head"
+          printf '⚠️  **PR #%s from `%s` merged at %s**' "$pr_n" "$s_branch" "$pr_at"
+          if ! stranded=$(git -C "$main_checkout" log --format='%s' "$base_ref..$s_branch" ${carried:+"$carried"} -- 2>/dev/null); then
+            stranded=""
+            printf ' — stranded commits could not be listed: `%s..%s` does not resolve here.\n\n' "$base_ref" "$s_branch"
+          elif [ -n "$stranded" ]; then
+            printf ' — stranded on the branch, not on `%s` as last fetched:\n' "$base_ref"
+            printf '%s\n' "$stranded" | sed 's/^/  - /'
+            printf '\n'
+          else
+            printf '. Wind down with `fleet-launch.sh stop epic:%s`.\n\n' "$scope"
+          fi
+        fi
+      fi ;;
+  esac
   if [ "$have_linear" -eq 1 ]; then
     graph=$("$SCRIPT_DIR/epic-graph.sh" "$scope" 2>/dev/null) || graph=""
     if [ -n "$graph" ]; then
@@ -510,7 +546,9 @@ else
   for id in $all_shipped; do
     # No -q on either grep: one that exits on this issue's line leaves its producer to die of SIGPIPE, and pipefail reads
     # the match as a miss. 300 long subjects pass the pipe buffer, and the queue listing prints a row at a time.
-    if printf '%s\n' "$recent_subjects" | grep "^$id:" >/dev/null; then
+    if printf '%s\n' "$stranded" | grep "^$id:" >/dev/null; then
+      printf -- '- %s — ⚠️ on `%s`, not on `%s`\n' "$id" "$s_branch" "$s_base"
+    elif printf '%s\n' "$recent_subjects" | grep "^$id:" >/dev/null; then
       printf -- '- %s — merged on `%s` ✓\n' "$id" "$src_branch"
     elif (cd "$main_checkout" && "$SCRIPT_DIR/merge-queue.sh" list 2>/dev/null) | grep "^$id " >/dev/null; then
       printf -- '- %s — **deferred**: sitting in the merge queue\n' "$id"

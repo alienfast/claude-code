@@ -2,8 +2,9 @@
 # Functional suite for fleet-status.sh — the operator's only during-view of a running fleet. Hermetic:
 # a throwaway git repo stands in for the project, HOME is faked so the script's own `$HOME/.cargo/bin`
 # prepend resolves to a controlled stub dir, and PATH is reduced to git/jq/system so the machine's real
-# linear-cli can never leak into a case. Every section's fixture is driven end to end through the real
-# script; nothing is sourced or mocked internally.
+# linear-cli can never leak into a case. git's directory can hold a real `gh`, so a stub of it sits in the stub dir
+# from the start: it answers $ROOT/gh.json, fails when that is absent, and logs each call to $ROOT/gh.log. Every
+# section's fixture is driven end to end through the real script; nothing is sourced or mocked internally.
 #
 # GROW THIS SUITE, NEVER PRUNE IT.
 
@@ -39,6 +40,13 @@ git -C "$REPO" commit -q --allow-empty -m "XX-1: land the widget"
 FHOME="$ROOT/home"
 STUB="$FHOME/.cargo/bin"
 mkdir -p "$STUB"
+cat > "$STUB/gh" <<EOF
+#!/bin/bash
+echo "\$(pwd -P) :: \$*" >> "$ROOT/gh.log"
+[ -f "$ROOT/gh.json" ] || { echo "gh: HTTP 502" >&2; exit 1; }
+cat "$ROOT/gh.json"
+EOF
+chmod +x "$STUB/gh"
 # The headroom probe reads mods/rate-limits' snapshot under the faked HOME; a low reading keeps it silent outside section 19.
 RL="$FHOME/.claude/local/rate-limits.json"
 mkdir -p "$(dirname "$RL")"
@@ -611,6 +619,120 @@ rm -f "$TM"
 run_fs --no-runway
 ck_has "  no marker: /auto owner rowed" "| a1b2c3d4 | ALIVE (working) | **no ledger** |" "$OUT"
 ck_lacks "  no marker: interactive owner still not rowed" "| beefcafe |" "$OUT"
+
+echo "== 26. an epic fleet whose integration branch's PR merged with none open: stranded commits named, their ships not ticked"
+# The branch forks from main with XX-70, the PR merges it (seen on origin/main; local main is left stale on purpose), and XX-71
+# is merged into the branch afterwards, the 2026-11-24 shape.
+rm -f "$REPO"/tmp/auto-state-*.json "$REPO"/tmp/fleet-deadline*.json
+NOW=$(date +%s)
+fork=$(git -C "$REPO" rev-parse refs/heads/main); tree=$(git -C "$REPO" rev-parse 'refs/heads/main^{tree}')
+shipped=$(git -C "$REPO" commit-tree -p "$fork" -m "XX-70: landed before the PR merged" "$tree")
+pr_merge=$(git -C "$REPO" commit-tree -p "$fork" -p "$shipped" -m "Merge pull request #12" "$tree")
+late=$(git -C "$REPO" commit-tree -p "$shipped" -m "XX-71: merged after the PR did" "$tree")
+git -C "$REPO" update-ref refs/heads/epic/xx-e "$late"
+git -C "$REPO" update-ref refs/remotes/origin/main "$pr_merge"
+epic_marker() { # <marker file> <scope> <session> <branch, or empty>
+  jq -n --argjson le "$((NOW - 500))" --arg s "$2" --arg k "$3" --arg b "$4" \
+    '{count: 1, launch_epoch: $le, fleet_sessions: [$k], scope: $s} + (if $b == "" then {} else {branch: $b, base: "main"} end)' > "$1"
+}
+epic_marker "$EM" XX-100 sess-e epic/xx-e
+jq -n '{status: "drained", shipped: ["XX-70","XX-71"], canceled: [], failed: [], reviewBlocks: 0}' > "$REPO/tmp/auto-state-sess-e.json"
+gh_answers() { printf '%s\n' "$1" > "$ROOT/gh.json"; rm -f "$ROOT/gh.log"; }
+gh_calls() { if [ -f "$ROOT/gh.log" ]; then grep -c . "$ROOT/gh.log"; else echo 0; fi; }
+# The head oid here is one this repository does not hold, so the range is the base's alone.
+MERGED='[{"headRefOid":"1111111111111111111111111111111111111111","mergedAt":"2026-11-24T10:00:00Z","number":12,"state":"MERGED"}]'
+
+gh_answers "$MERGED"
+refs_before=$(git -C "$REPO" for-each-ref)
+run_fs --no-runway
+ck "clean exit" "0" "$RC"
+ck_has "  the row names the PR and when it merged" '⚠️  **PR #12 from `epic/xx-e` merged at 2026-11-24T10:00:00Z** — stranded on the branch, not on `origin/main` as last fetched:' "$OUT"
+ck_has "  the stranded subject is listed" "  - XX-71: merged after the PR did" "$OUT"
+ck_lacks "  what the PR carried is not listed" "  - XX-70" "$OUT"
+ck_has "  the stranded ship is not ticked" '- XX-71 — ⚠️ on `epic/xx-e`, not on `main`' "$OUT"
+ck_lacks "  and reads as merged nowhere" "- XX-71 — merged on" "$OUT"
+ck_has "  the carried ship keeps its tick" '- XX-70 — merged on `epic/xx-e` ✓' "$OUT"
+ck "  gh asked once, about this head, from the main checkout" \
+  "$(cd "$REPO" && pwd -P) :: pr list --head epic/xx-e --state all --json number,state,mergedAt,headRefOid" "$(cat "$ROOT/gh.log")"
+ck "  no ref moved" "$refs_before" "$(git -C "$REPO" for-each-ref)"
+
+# Without origin/<base> the local base is what there is, and here it lacks both.
+git -C "$REPO" update-ref -d refs/remotes/origin/main
+run_fs --no-runway
+ck_has "  no origin ref: the local base is used" 'not on `main` as last fetched:' "$OUT"
+ck_has "  and both ships are stranded against it" '- XX-70 — ⚠️ on `epic/xx-e`, not on `main`' "$OUT"
+
+git -C "$REPO" update-ref refs/remotes/origin/main "$(git -C "$REPO" commit-tree -p "$pr_merge" -p "$late" -m "Merge pull request #13" "$tree")"
+run_fs --no-runway
+ck_has "  nothing stranded: the merge and the wind-down, no more" '⚠️  **PR #12 from `epic/xx-e` merged at 2026-11-24T10:00:00Z**. Wind down with `fleet-launch.sh stop epic:XX-100`.' "$OUT"
+ck_lacks "  nothing called stranded" "stranded" "$OUT"
+ck_has "  the ship is ticked" '- XX-71 — merged on `epic/xx-e` ✓' "$OUT"
+git -C "$REPO" update-ref refs/remotes/origin/main "$pr_merge"
+
+for answer in '[{"mergedAt":null,"number":14,"state":"OPEN"},{"mergedAt":"2026-11-24T10:00:00Z","number":12,"state":"MERGED"}]' '[]' \
+              '[{"mergedAt":null,"number":9,"state":"CLOSED"}]' FAIL 'not json'; do
+  if [ "$answer" = FAIL ]; then rm -f "$ROOT/gh.json" "$ROOT/gh.log"; else gh_answers "$answer"; fi
+  run_fs --no-runway
+  ck "$answer: clean exit" "0" "$RC"
+  ck "$answer: asked once" "1" "$(gh_calls)"
+  ck_lacks "$answer: no PR row" "PR #" "$OUT"
+  ck_has "$answer: the ship is ticked" '- XX-71 — merged on `epic/xx-e` ✓' "$OUT"
+  ck "$answer: nothing on stderr" "" "$(cat "$ERR")"
+done
+
+# A squash merge: the base holds the content in one new commit and none of the branch's own, so the PR's head is what says which commits it carried.
+git -C "$REPO" update-ref refs/remotes/origin/main "$(git -C "$REPO" commit-tree -p "$fork" -m "XX-70: the widget (#12)" "$tree")"
+squashed="[{\"headRefOid\":\"$shipped\",\"mergedAt\":\"2026-11-24T10:00:00Z\",\"number\":12,\"state\":\"MERGED\"}]"
+gh_answers "$squashed"
+run_fs --no-runway
+ck "squash, one later commit: clean exit" "0" "$RC"
+ck_has "  the later commit is listed" "  - XX-71: merged after the PR did" "$OUT"
+ck_lacks "  what the PR squashed is not" "  - XX-70" "$OUT"
+ck_has "  the squashed ship keeps its tick" '- XX-70 — merged on `epic/xx-e` ✓' "$OUT"
+ck_has "  the later ship does not" '- XX-71 — ⚠️ on `epic/xx-e`, not on `main`' "$OUT"
+git -C "$REPO" update-ref refs/heads/epic/xx-e "$shipped"
+run_fs --no-runway
+ck "squash, nothing later: clean exit" "0" "$RC"
+ck_has "  only the merge and the wind-down" '⚠️  **PR #12 from `epic/xx-e` merged at 2026-11-24T10:00:00Z**. Wind down with `fleet-launch.sh stop epic:XX-100`.' "$OUT"
+ck_lacks "  nothing called stranded" "stranded" "$OUT"
+ck_lacks "  no ship marked off the base" "⚠️ on " "$OUT"
+git -C "$REPO" update-ref refs/heads/epic/xx-e "$late"
+git -C "$REPO" update-ref refs/remotes/origin/main "$pr_merge"
+
+# A recorded branch that no longer resolves: the merge is reported, and no claim is made about what it holds.
+epic_marker "$EM" XX-100 sess-e epic/gone
+gh_answers "$MERGED"
+run_fs --no-runway
+ck "unresolvable branch: clean exit" "0" "$RC"
+ck_has "  says the list is unavailable" 'stranded commits could not be listed: `origin/main..epic/gone` does not resolve here.' "$OUT"
+ck_lacks "  and does not call for a wind-down on it" "Wind down with" "$OUT"
+
+echo "== 27. a marker branch outside epic/* and seq/*: gh is not called"
+git -C "$REPO" update-ref refs/heads/feature/xx "$late"
+epic_marker "$EM" XX-100 sess-e feature/xx
+gh_answers "$MERGED"
+run_fs --no-runway
+ck "clean exit" "0" "$RC"
+ck "  gh not called" "0" "$(gh_calls)"
+ck_lacks "  no PR row" "PR #" "$OUT"
+git -C "$REPO" update-ref refs/heads/seq/xx "$late"
+epic_marker "$EM" XX-100 sess-e seq/xx
+gh_answers "$MERGED"
+run_fs --no-runway
+ck "  a seq/ branch is asked about" "1" "$(gh_calls)"
+ck_has "  and reported" 'PR #12 from `seq/xx` merged at' "$OUT"
+
+echo "== 28. a spent branch in one fleet's section does not mark the next fleet's ships"
+epic_marker "$EM" XX-100 sess-e epic/xx-e
+epic_marker "$REPO/tmp/fleet-deadline-xx-200.json" XX-200 sess-f ""
+jq -n '{status: "drained", shipped: ["XX-71"], canceled: [], failed: [], reviewBlocks: 0}' > "$REPO/tmp/auto-state-sess-f.json"
+gh_answers "$MERGED"
+run_fs --no-runway
+ck "clean exit" "0" "$RC"
+ck "  one gh call: the fleet with no branch asks nothing" "1" "$(gh_calls)"
+sed -n '/^### Fleet epic:XX-200/,$p' "$OUT" > "$ROOT/second.md"
+ck_has "  the second section reports its own ship" "- XX-71 — " "$ROOT/second.md"
+ck_lacks "  without the first fleet's stranded mark" "⚠️ on " "$ROOT/second.md"
 
 echo ""
 echo "$PASS passed / $FAIL failed"
