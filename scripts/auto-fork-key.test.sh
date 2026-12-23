@@ -2,12 +2,29 @@
 # Regression suite for auto-fork-key.sh — the per-issue fork key /auto sets before each dispatch. Drives the real script
 # against a real repo: the property under test is that the key lands (or does not) in the MAIN checkout's config exactly
 # when the epic's own marker (tmp/fleet-deadline-<slug>.json) says it has an integration branch — or, with no epic
-# named, when some live epic fleet's marker lists the issue as a member — that nothing else is ever written, and that
-# the checkout's HEAD is never touched.
+# named, when some live epic fleet's marker or live graph holds the issue as a member — that nothing else is ever
+# written, and that the checkout's HEAD is never touched. The script runs from a scratch copy beside a stub
+# epic-graph.sh, so no case reaches Linear: the stub answers from $GRAPHS/<EPIC-ID> (`exit N` there fails the read) and
+# logs every call.
 set -uo pipefail
 
-SCRIPT="$(cd "$(dirname "$0")" && pwd)/auto-fork-key.sh"
+SRC="$(cd "$(dirname "$0")" && pwd)"
 WORK="$(mktemp -d)"
+SCRIPT="$WORK/claude/scripts/auto-fork-key.sh"
+mkdir -p "$WORK/claude/scripts" "$WORK/claude/lib" "$WORK/graphs"
+cp "$SRC/auto-fork-key.sh" "$WORK/claude/scripts/"
+cp "$SRC/../lib/fleet-markers.sh" "$WORK/claude/lib/"
+export GRAPHS="$WORK/graphs" GRAPH_LOG="$WORK/graph.log"
+cat > "$WORK/claude/scripts/epic-graph.sh" <<'STUB'
+#!/usr/bin/env bash
+[ "${1:-}" = "--ids" ] && [ $# -eq 2 ] || { echo "stub: unexpected args: $*" >&2; exit 64; }
+echo "$2" >> "$GRAPH_LOG"
+f="$GRAPHS/$2"
+[ -f "$f" ] || { printf '%s\n' "$2"; exit 0; }
+case "$(head -1 "$f")" in "exit "*) echo "ERROR: stub cannot read $2" >&2; exit "$(sed -n '1s/^exit //p' "$f")" ;; esac
+cat "$f"
+STUB
+chmod +x "$WORK/claude/scripts/epic-graph.sh"
 trap 'rm -rf "$WORK"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 PASS=0 FAIL=0
@@ -128,7 +145,7 @@ ck_has "  line names the epic"    "FORK-KEY: start.ep-5.wt-source-branch=epic/ep
 ck "  member of EP-2 only"        0 "$(run -- set EP-21)"
 ck "  key points at epic/ep-2"    "epic/ep-2" "$(key ep-21)"
 ck "  member of neither"          0 "$(run -- set EP-99)"
-ck_has "  says no fleet lists it" "FORK-KEY: none — no live epic fleet lists EP-99 as a member" "$WORK/out"
+ck_has "  says no fleet holds it" "FORK-KEY: none — no live epic fleet has EP-99 as a member" "$WORK/out"
 ck "  key unset"                  "" "$(key ep-99)"
 # A shared member (a common blocker): the first fleet by slug steers, and the line says which other fleet lists it.
 ck "  shared member exits 0"      0 "$(run -- set EP-11)"
@@ -137,7 +154,7 @@ ck_has "  line names the other fleet" "also a member of EP-2 — the first fleet
 # An archived marker (an ended run a later launch displaced) is never read as a running fleet.
 printf '{"scope":"EP-3","branch":"epic/ep-1","members":["EP-31"],"fleet_sessions":["aa000001"]}\n' > "$REPO/tmp/fleet-deadline-ep-3.1790000000.json"
 ck "  archived marker steers nobody" 0 "$(run -- set EP-31)"
-ck_has "  archived: says none"    "no live epic fleet lists EP-31" "$WORK/out"
+ck_has "  archived: says none"    "no live epic fleet has EP-31" "$WORK/out"
 # An epic fleet whose marker has no branch is not a steer either; a stopped one still is (its branch and PR outlive the fleet).
 printf '{"scope":"EP-2","members":["EP-22"],"fleet_sessions":[]}\n' > "$M2"
 ck "  member of a branchless fleet" 0 "$(run -- set EP-22)"
@@ -146,6 +163,56 @@ printf '{"scope":"EP-2","branch":"epic/ep-2","members":["EP-22"],"stopped":true,
 ck "  member of a stopped fleet"  0 "$(run -- set EP-22)"
 ck "  stopped fleet still steers" "epic/ep-2" "$(key ep-22)"
 for k in ep-5 ep-21 ep-11 ep-22; do git -C "$REPO" config --unset "start.$k.wt-source-branch"; done
+
+echo "== 12. a member filed after the launch is in the epic's live graph, not in the marker's snapshot"
+calls() { sort "$GRAPH_LOG" 2>/dev/null | paste -sd, -; }
+printf '{"scope":"EP-1","branch":"epic/ep-1","members":["EP-1","EP-5"],"fleet_sessions":[]}\n' > "$M1"
+printf '{"scope":"EP-2","branch":"epic/ep-2","members":["EP-2","EP-21"],"fleet_sessions":[]}\n' > "$M2"
+printf 'EP-1\nEP-5\n' > "$GRAPHS/EP-1"
+printf 'EP-2\nEP-21\nEP-40\n' > "$GRAPHS/EP-2"
+: > "$GRAPH_LOG"
+ck "  late member exits 0"        0 "$(run -- set EP-40)"
+ck "  late member steers onto its epic" "epic/ep-2" "$(key ep-40)"
+ck_has "  line names the epic"    "FORK-KEY: start.ep-40.wt-source-branch=epic/ep-2 (epic EP-2" "$WORK/out"
+ck "  checkout still on monday"   "monday" "$(head_of)"
+git -C "$REPO" config --unset start.ep-40.wt-source-branch
+ck "  an id that only contains a member's id" 0 "$(run -- set EP-4)"
+ck "  is not that member"         "" "$(key ep-4)"
+: > "$GRAPH_LOG"
+ck "  snapshot member exits 0"    0 "$(run -- set EP-21)"
+ck "  a snapshot hit reads no graph" "" "$(calls)"
+git -C "$REPO" config --unset start.ep-21.wt-source-branch
+printf 'EP-1\nEP-5\nEP-40\n' > "$GRAPHS/EP-1"
+ck "  late member of both epics"  0 "$(run -- set EP-40)"
+ck "  the first slug steers"      "epic/ep-1" "$(key ep-40)"
+ck_has "  and the line names the other" "also a member of EP-2 — the first fleet by slug steers it" "$WORK/out"
+git -C "$REPO" config --unset start.ep-40.wt-source-branch
+# A key already set is somebody's steering (a /fleet-sequence runner's, a hand-set one): no graph is read against it.
+git -C "$REPO" config start.ep-40.wt-source-branch seq/ep-40
+: > "$GRAPH_LOG"
+ck "  a key already set exits 0"  0 "$(run -- set EP-40)"
+ck "  is left as it is"           "seq/ep-40" "$(key ep-40)"
+ck_has "  the line says so"       "start.ep-40.wt-source-branch is already 'seq/ep-40'; left as it is" "$WORK/out"
+ck "  and reads no graph"         "" "$(calls)"
+git -C "$REPO" config --unset start.ep-40.wt-source-branch
+
+echo "== 13. an unreadable live graph is said, never read as 'not a member'"
+printf 'exit 4\n' > "$GRAPHS/EP-1"
+ck "  the other epic still steers" 0 "$(run -- set EP-40)"
+ck "  onto its branch"            "epic/ep-2" "$(key ep-40)"
+ck_has "  the line names the unread graph" "the live graph of EP-1 could not be read" "$WORK/out"
+git -C "$REPO" config --unset start.ep-40.wt-source-branch
+ck "  no hit and one unread graph exits 0" 0 "$(run -- set EP-77)"
+ck_has "  WARN names the epic"    "FORK-KEY: none — WARN: the live graph of EP-1 could not be read, so whether EP-77 is a member is unknown" "$WORK/out"
+ck "  key unset"                  "" "$(key ep-77)"
+
+echo "== 14. a marker that cannot steer costs no Linear request"
+printf '{"scope":"EP-1","members":["EP-1"],"fleet_sessions":[]}\n' > "$M1"
+printf '{"scope":"EP-2","branch":"epic/gone","members":["EP-2"],"fleet_sessions":[]}\n' > "$M2"
+: > "$GRAPH_LOG"
+ck "  branchless and missing-branch markers exit 0" 0 "$(run -- set EP-40)"
+ck_has "  say none"               "no live epic fleet has EP-40 as a member" "$WORK/out"
+ck "  no graph read"              "" "$(calls)"
 
 echo
 echo "$PASS passed / $FAIL failed"
