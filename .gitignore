@@ -42,6 +42,7 @@ statsig
 tmp*
 /tmp.txt
 todos
+/uploads
 /usage-data
 /volumes
 /worktree-repos.txt
