@@ -285,6 +285,17 @@ verbatim into the iteration tag's summary so the ledger says the pick was fallba
   would take. While that line is present, end as an `AUTO-CONTINUE` no-pick whose summary names the attempted
   candidates and the in-flight members — **600s** under self-paced `/loop`, `noop: true` — and latch `drained` only
   when the line is absent (`references/pick-edge-cases.md`).
+  **Under any scope, not while an attempted pool waits on a sibling's in-flight issue**: while the Planned gate is open,
+  the ranking's `_N issue(s) hidden behind unresolved blockers — M will release on their own (<ID> behind <BLOCKER>
+  [<state>], …) …_` note names each releasing issue's open blockers with their states. When an entry's issue is in none
+  of this run's four lists and every blocker it names is `In Progress` (the ranking counts `In Review` as resolved, so it
+  never appears), a sibling's landing releases work this session could take: end as the same `AUTO-CONTINUE` no-pick,
+  naming the attempted candidates and the waiting issues — **600s** under self-paced `/loop`, `noop: true` — and latch
+  `drained` only once no such entry remains. A blocker in `Backlog`, `Planned` or `Todo` is not a wait: it may be a
+  candidate this session already attempted, so nothing guarantees it ships. A closed gate suppresses the note, and the
+  `PLANNED-HOLD` line lists releasing issues without their blockers' states, so there this exit drains as before.
+  (2026-12-13: a team fleet session drained 9.2h before its deadline on one skipped candidate while another issue waited
+  only on a sibling's in-flight blocker.)
   Then **drop a candidate whose worktree a sibling live-owns**: if
   `<main-checkout>/.claude/worktrees/<issue-id-lowercased>` exists and `~/.claude/scripts/wt-owner.sh` on it reads
   `OWNER_ALIVE=alive` with `OWNER_IS_ME=0` (the condition `start-wt-create.sh` refuses on), walk down the ranked list
@@ -412,7 +423,8 @@ delay is this skill's call. Read `references/pacing.md` for the mechanics behind
 
 - `AUTO-CONTINUE` after a pick → the minimum, **60s**. The backlog is the work queue; nothing external is awaited.
 - The only other delays: ~900s API-error retry (`references/api-failures.md`), ~1800s fallback heartbeat, the headroom
-  park (`resets_in` + 60, ≤1800s), `PLANNED-HOLD` (600s / 1800s), `BLOCKED-HOLD` and deploy-gated holds (600s).
+  park (`resets_in` + 60, ≤1800s), `PLANNED-HOLD` (600s / 1800s), `BLOCKED-HOLD`, deploy-gated holds and
+  Step 2's already-attempted holds on in-flight work (600s).
 - **No wakeup this skill arms exceeds 1800s.** Wait out anything longer as a chain of ≤1800s ticks.
 - `NO-CANDIDATES` or `AUTO-HALTED` → `ScheduleWakeup(stop: true)`. It cancels the pending heartbeat and is what ends
   the background session (`hooks/auto-rewake.sh` retires it); `scripts/auto-stall-watch.sh --retire` is the backstop.
