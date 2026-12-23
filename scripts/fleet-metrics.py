@@ -36,7 +36,8 @@ none. `nopick_requests`, `nopick_output_tokens` and `nopick_est_cost_usd` — th
 iterations — were added 2026-12-09; older rows carry none. `seven_day_points` with its per-session-hour and per-shipped rates
 (the trend's `wk/h`), the weekly meter's movement, was added 2026-12-18; older rows carry none. Since 2026-12-19 the JSON
 `no_pick` objects count an epic run's `In flight:` waits as `inflight_ticks`, apart from `untagged_ticks`, which until then
-included them; no history-row field moved.)
+included them; no history-row field moved. `paused_session_hours` and `paused_share` (the trend's `ps%`), the hours sessions sat
+paused before a pick on a refused or nearly spent API, were added 2026-12-23; older rows carry none.)
 
 WHAT IT READS
   <checkout>/tmp/auto-state-<runKey>.json   run bookkeeping written by /auto Step 4
@@ -189,6 +190,11 @@ NOPICK_TICK = re.compile(r"^[ \t]*AUTO-CONTINUE: no pick\b", re.M)
 # in flight and is not, and that tick stays untagged so the untagged flag still fires on it.
 # No word boundary before `In flight`: the note arrives verbatim, italic underscores included (`_In flight: …_`), or unwrapped.
 INFLIGHT_TICK = re.compile(r"^[ \t]*AUTO-CONTINUE: no pick\b[^\n]*?In flight: \d+ member\(s\)\W+((?:[A-Z]+-\d+(?:,\s*)?)+)", re.M)
+# A pause before the pick (skills/auto/references/api-failures.md): Linear's request limit, or the Claude API refusing. It names no
+# issue and is not a no-pick tick, so neither gauge above sees it: 2026-12-23, six sessions sat 12.8h this way and the report showed
+# the hours nowhere. The first word inside the parenthesis is the cause; sessions reword what follows it.
+PAUSE_TICK = re.compile(r"^[ \t]*AUTO-CONTINUE: paused pre-pick\b(?: \((Linear|Claude API)\b)?", re.M)
+PAUSE_KINDS = {"Linear": "LINEAR", "Claude API": "CLAUDE-API"}
 # next-candidates.sh's clause under --backlog-fallback when Backlog is as empty as the gated column: the pool ran out. Matched on
 # its core, not the whole clause, so a paraphrase that keeps this phrase still proves the drain (2026-11-22, 1 of 56 ticks); one
 # that drops it proves nothing and hold_gauge leaves it out of the proof. "nothing further pickable" is a different state.
@@ -259,11 +265,13 @@ PRICES = {
     "claude-fable-5-2": (8.00, 40.00, 0.20),
     "claude-fable-5-1": (10.00, 50.00, 0.25),
     "claude-fable-5": (10.00, 50.00, 1.00),
+    "claude-opus-5-6": (4.00, 20.00, 0.20),
     "claude-opus-5-5": (4.00, 20.00, 0.20),
     "claude-opus-5": (5.00, 25.00, 0.50),
     "claude-opus-4-8": (5.00, 25.00, 0.50),
     "claude-opus-4-7": (5.00, 25.00, 0.50),
     "claude-opus-4-6": (5.00, 25.00, 0.50),
+    "claude-sonnet-5-6": (2.00, 10.00, 0.10),
     "claude-sonnet-5-5": (2.00, 10.00, 0.10),
     "claude-sonnet-5": (2.00, 10.00, 0.20),
     "claude-sonnet-4-6": (3.00, 15.00, 0.30),
@@ -657,6 +665,9 @@ def scan_transcript(path, agg, agent_type="main", description=""):
                                                                  int(waiting[-1]) if waiting else None)))
                     elif OUTCOME_LINE.search(body):
                         agg["outcome_times"].append(t)
+                        pauses = PAUSE_TICK.findall(body)
+                        if pauses:
+                            agg["pause_ticks"].append((t, PAUSE_KINDS.get(pauses[-1], "OTHER")))
                         if NOPICK_TICK.search(body):
                             agg["nopick_ticks"].append(t)
                             inflight = INFLIGHT_TICK.search(body)
@@ -992,6 +1003,8 @@ def new_agg():
         "nopick_ticks": [],
         # Of those, the ticks that name an epic's in-flight members: tick time -> the member ids named.
         "inflight_ticks": {},
+        # `AUTO-CONTINUE: paused pre-pick` ticks as (time, LINEAR|CLAUDE-API|OTHER): outcome lines to the two gauges above.
+        "pause_ticks": [],
         # name -> subagent_type from this session's own Agent tool_use inputs, and how many
         # dispatches carried a name at all.
         "named_types": {}, "named_dispatches": 0,
@@ -2969,6 +2982,24 @@ def main():
                                           for m in members if m not in all_shipped})
         g["cost"] = nopick_cost(a)
         nopicks[s["run_key"]] = g
+    # The pause gauge: hold_gauge's intervals over the paused-before-a-pick ticks, whole and per cause. Every other outcome line, a
+    # no-pick tick included, closes a pause and a pause closes a hold, so these hours are in neither `held` nor `no-pick`.
+    def pause_gauge(a, kinds=None):
+        ticks = [(t, k) for t, k in a["pause_ticks"] if kinds is None or k in kinds]
+        times = {t for t, _ in ticks}
+        return hold_gauge({"hold_ticks": [(t, k, (False, None)) for t, k in ticks],
+                           "outcome_times": [t for t in a["outcome_times"] if t not in times] + [t for t, _k, _d in a["hold_ticks"]],
+                           "loop_starts": a["loop_starts"], "last": a["last"]}, fleet_deadline_dt)
+    pauses = {}
+    for s in sessions:
+        g = pause_gauge(s["agg"])
+        g["hours_by_cause"] = {k: pause_gauge(s["agg"], {k})["hours"] for k in sorted(g["kinds"])}
+        pauses[s["run_key"]] = g
+    paused_total_h = sum(g["hours"] for g in pauses.values())
+    paused_ticks_total = sum(g["ticks"] for g in pauses.values())
+    paused_by_cause = Counter()
+    for g in pauses.values():
+        paused_by_cause.update(g["hours_by_cause"])
     nopick_total_h = sum(g["hours"] for g in nopicks.values())
     nopick_ticks_total = sum(g["ticks"] for g in nopicks.values())
     nopick_untagged_total = sum(g["untagged_ticks"] for g in nopicks.values())
@@ -3181,6 +3212,8 @@ def main():
         "nopick_requests": nopick_requests,
         "nopick_output_tokens": nopick_output,
         "nopick_est_cost_usd": round(nopick_cost_usd, 2),
+        "paused_session_hours": round(paused_total_h, 1),
+        "paused_share": None,  # filled below once session_hours exists
         "census_filed_per_shipped": filings.get("census_filed_per_shipped"),
         "bash_ceiling_share": round(bash_ceiling / bash_long, 3) if bash_long else None,
         "rewritten_request_share": fleet_lanes["rewritten_request_share"] if fleet_lanes else None,
@@ -3205,6 +3238,7 @@ def main():
     headline["throttle_share"] = round(throttle_parked_h / session_hours, 3) if session_hours else None
     headline["hold_share"] = round(hold_total_h / session_hours, 3) if session_hours else None
     headline["nopick_share"] = round(nopick_total_h / session_hours, 3) if session_hours else None
+    headline["paused_share"] = round(paused_total_h / session_hours, 3) if session_hours else None
     # --sessions carries NO time bound, so every ledger-less /auto session the project has ever
     # held counts as "excluded" — 18 of them on the 2026-08-25 checkout, all from earlier fleets and
     # every one a correct exclusion. Only an exclusion OVERLAPPING the measured fleet's own span can
@@ -3384,6 +3418,11 @@ def main():
                     "est_cost_usd": round(nopicks[s["run_key"]]["cost"]["est_cost_usd"], 4),
                     "intervals": [{"start": f"{lo:%Y-%m-%dT%H:%M:%SZ}", "end": f"{hi:%Y-%m-%dT%H:%M:%SZ}"}
                                   for lo, hi in nopicks[s["run_key"]]["intervals"]]},
+                "paused": {
+                    "hours": round(pauses[s["run_key"]]["hours"], 2), "ticks": pauses[s["run_key"]]["ticks"],
+                    "hours_by_cause": {k: round(h, 2) for k, h in pauses[s["run_key"]]["hours_by_cause"].items()},
+                    "intervals": [{"start": f"{lo:%Y-%m-%dT%H:%M:%SZ}", "end": f"{hi:%Y-%m-%dT%H:%M:%SZ}"}
+                                  for lo, hi in pauses[s["run_key"]]["intervals"]]},
                 "ledger_offschema": s["ledger_offschema"],
                 "rewakes": {k: v for k, v in rewakes[s["run_key"]].items()
                             if k != "spurious_lines"} if s["run_key"] in rewakes else None,
@@ -3471,6 +3510,10 @@ def main():
                 "inflight_ticks": nopick_inflight_total, "inflight_session_hours": round(nopick_inflight_h, 1),
                 "requests": nopick_requests, "output_tokens": nopick_output, "est_cost_usd": round(nopick_cost_usd, 4),
             },
+            "paused": {
+                "session_hours": round(paused_total_h, 1), "share": headline["paused_share"], "ticks": paused_ticks_total,
+                "hours_by_cause": {k: round(h, 1) for k, h in sorted(paused_by_cause.items())},
+            },
             "throttle": {
                 "parked_session_hours": throttle_parked_h,
                 "share": headline["throttle_share"],
@@ -3542,8 +3585,8 @@ def main():
                           else f"started {e['started']}") + ")" for e in excluded_stale) + "\n")
 
     print("## Per session\n")
-    print("| run | span | ctx>=200k | shipped (rec/obs) | canceled (rec/obs) | wakeups | dispatch bg/sync/ign | blind sleep | marker | cls denied/unavail | dangling | linear rl | throttled | held | no-pick | api err | ceiling |")
-    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    print("| run | span | ctx>=200k | shipped (rec/obs) | canceled (rec/obs) | wakeups | dispatch bg/sync/ign | blind sleep | marker | cls denied/unavail | dangling | linear rl | throttled | held | no-pick | api err | ceiling | paused |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     tot = Counter()
     for s in sessions:
         a = s["agg"]
@@ -3568,7 +3611,9 @@ def main():
                  f"{nopicks[s['run_key']]['untagged_ticks']} untagged"
                  + (f", {nopicks[s['run_key']]['inflight_ticks']} in flight" if nopicks[s["run_key"]]["inflight_ticks"] else "")
                  + ")" if nopicks[s["run_key"]]["ticks"] else "-")
-              + f" | {sum(a['api_errors'].values())} | {a['bash_ceiling']}/{a['bash_long']} |")
+              + f" | {sum(a['api_errors'].values())} | {a['bash_ceiling']}/{a['bash_long']} | "
+              + (f"{pauses[s['run_key']]['hours']:.1f}h ({pauses[s['run_key']]['ticks']})" if pauses[s["run_key"]]["ticks"] else "-")
+              + " |")
         tot["span"] += span
         tot["blind"] += a["sleep_blind_s"]
         tot["marker"] += a["sleep_marker_s"]
@@ -3599,6 +3644,9 @@ def main():
              if nopick_ticks_total and headline["nopick_share"] is not None else "")
           + (f" · the no-pick ticks cost {nopick_requests:,} main-loop requests, {nopick_output:,} output tokens, "
              f"${nopick_cost_usd:,.2f} estimated" if nopick_requests else "")
+          + (f" · paused before a pick {paused_total_h:.1f}h ({100 * headline['paused_share']:.0f}% of fleet; {paused_ticks_total} ticks; "
+             + ", ".join(f"{k} {h:.1f}h" for k, h in paused_by_cause.most_common()) + ")"
+             if paused_ticks_total and headline["paused_share"] is not None else "")
           + (f" · {api_err['count']} API error(s) in {len(api_err['sessions'])} of {len(sessions)} sessions" if api_err else "")
           + (f" · {bash_ceiling} of {bash_long} main-loop foreground Bash calls of {LONG_FOREGROUND_S}s or more ran to the "
              f"{BASH_TIMEOUT_CEILING_S}s ceiling ({100 * bash_ceiling / bash_long:.0f}%)" if bash_long else "")
@@ -4072,8 +4120,8 @@ def main():
             return f"{round(100 * v)}%" if v is not None else "-"
         print("| fleet start | n | hours | shipped | $/issue | ktok/issue | $/Mtok out | sub-final% | "
               "cycles | find/rev | C+H/rev | plan% | ctx>=200k% | filed/ship | ex/ship | vt/ship | st/ship | fresh% | idle% | "
-              "thr% | hold% | rewr% | 5h% | ins/ship | t/kloc | np% | R | ceil% | wk/h |")
-        print("|" + "---|" * 29)
+              "thr% | hold% | rewr% | 5h% | ins/ship | t/kloc | np% | R | ceil% | wk/h | ps% |")
+        print("|" + "---|" * 30)
         for r in history[-6:]:
             mark = " ←" if r.get("session_set") == headline["session_set"] and not args.all else ""
             fs = (r.get("fleet_start") or "?")[:16].replace("T", " ")
@@ -4092,7 +4140,7 @@ def main():
                   f"{cell(r.get('peak_five_hour_pct'), '{}%')} | {cell(r.get('inserted_lines_per_shipped'))} | "
                   f"{cell(r.get('tests_per_kloc'), '{:.1f}')} | {pct(r.get('nopick_share'))} | "
                   f"{cell(r.get('census_filed_per_shipped'))} | {pct(r.get('bash_ceiling_share'))} | "
-                  f"{cell(r.get('seven_day_points_per_session_hour'), '{:.2f}')} |")
+                  f"{cell(r.get('seven_day_points_per_session_hour'), '{:.2f}')} | {pct(r.get('paused_share'))} |")
         if len(history) > 6:
             print(f"\n({len(history) - 6} earlier row(s) in the ledger, not shown)")
         print("\nRead $/issue as its two factors: ktok/issue is work per shipped issue (churn or harder "
@@ -4131,11 +4179,13 @@ def main():
               f"without a current census export. ceil% is the share of main-loop foreground Bash calls of "
               f"{LONG_FOREGROUND_S}s or more that ran to the tool's {BASH_TIMEOUT_CEILING_S}s timeout — a machine-contention "
               f"signal to read beside n, which names no mechanism and counts waits written to run to the ceiling. wk/h, "
-              f"appended last, is the weekly burn: the points the account's own seven_day meter moved per fleet session-hour "
+              f"appended after ceil%, is the weekly burn: the points the account's own seven_day meter moved per fleet session-hour "
               f"on it, summed per account and weekly window (the Window readings line carries each) — the rate "
               f"fleet-cap.sh's FLEET_WEEKLY_BURN assumes for a weekly-only account, and an upper bound wherever other "
               f"sessions shared the meter; a `-` is a fleet that read more than one account, kept no history, or was "
-              f"recorded before the gauge.\n")
+              f"recorded before the gauge. ps%, appended last, is the pause gauge: session-hours sessions sat paused before a pick "
+              f"because Linear's request limit or the Claude API refused them (their `AUTO-CONTINUE: paused pre-pick` ticks), as a "
+              f"share of the same span. It overlaps neither hold% nor np%; a `-` is a row recorded before the gauge.\n")
     elif not args.all:
         print("- first recorded fleet — the trend accrues one row per windowed run in "
               "`tmp/fleet-metrics-history.jsonl`\n")
@@ -4334,6 +4384,13 @@ def main():
                   f"`task-notification` and are main-loop output in every other table.")
             for c in rw["spurious_lines"][:3]:
                 print(f"    - `{c}`")
+    if paused_total_h >= 1:
+        flagged = True
+        who = ", ".join(f"`{k}` {g['hours']:.1f}h" for k, g in sorted(pauses.items(), key=lambda kv: -kv[1]["hours"]) if g["ticks"])
+        print(f"- **Paused before a pick for {paused_total_h:.1f}h** ({', '.join(f'{k} {h:.1f}h' for k, h in paused_by_cause.most_common())}) — "
+              f"{who}. A LINEAR pause is the per-user request limit every session on the machine shares: count the requests one pick "
+              f"costs (the graph read and the ranking) before the session count, since a wait on it ships nothing. A CLAUDE-API pause "
+              f"is the edge or the network; read it beside the API errors.")
     # The gate reads the account's own window meter and fails open without one, so a session whose every probe answered
     # `source=none` ran the whole fleet ungated: nothing would have parked it short of a mid-issue cutoff. The same fault wore a
     # different face before 2026-10-13 — the token-sum probe parked 6.2 session-hours on its built-in default on 2026-10-04/05.

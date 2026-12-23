@@ -1,6 +1,6 @@
 # The gauges
 
-Read from `/fleet-retro` Step 1 when reading any of the eight gauges past its one-line meaning: where each prints, how
+Read from `/fleet-retro` Step 1 when reading any of the nine gauges past its one-line meaning: where each prints, how
 to read it, and what a move between fleets means.
 
 ## Context distribution
@@ -101,6 +101,21 @@ epic-scoped run that finds every remaining member being worked by a sibling ends
 <ids>`, a wait the design asks for, and it is counted as `in flight` (`inflight_ticks`, `inflight_hours` in the JSON)
 only when every member the tick names shipped in the fleet. A tick naming a member nobody shipped stays `untagged`, so
 a dead session's claim that still reads in flight raises the untagged flag with the member ids. `np%` covers all three.
+
+## Pauses before a pick
+
+Session-hours a session sat between issues because an API refused it, read from its `AUTO-CONTINUE: paused pre-pick (…)`
+ticks: the `paused` column per session (`hours (ticks)`), a clause on the **Totals** line, `ps%` in the trend, and
+`paused` in the JSON, fleet-wide and per session. The first word in the tick's parenthesis is the cause: `LINEAR` (the
+per-user request limit, a refusal or a budget read as nearly spent), `CLAUDE-API`, or `OTHER`. A pause is neither a hold
+nor a no-pick tick, so these hours add to `held` and `no-pick` and never overlap them; a pause named mid-issue keeps its
+issue and is not counted. An hour or more across the fleet raises a flag.
+
+Linear's limit is one budget for every session, script and launchd job on the machine, so read a `LINEAR` figure against
+what one pick costs before reading it as too many sessions: 2026-12-23, six sessions paused 12.8h of 59.0 while each pick
+read a 136-issue epic graph twice at a request an issue. Batched and read once, a pick there costs 18 requests, 10 of
+them the graph. The hourly points budget (3,000,000) then binds first: that graph costs about 49,000 points a read, so
+roughly 60 picks an hour across the machine.
 
 ## Tests per shipped issue
 
