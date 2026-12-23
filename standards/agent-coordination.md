@@ -128,8 +128,10 @@ contention.
 **End a process by the pid or group you captured when you started it, never by pattern.** `pkill -f "until grep -q"`,
 `pkill -f agent-browser` or a storybook port's pattern matches every session's copy of the same idiom on a shared
 machine, and the auto-mode classifier refuses such a call as interference with other workloads (three of the 2026-10-30
-fleet's seven denials); a pattern scoped to this session's own script path, port or scratch directory is the one form it
-let through.
+fleet's seven denials), though not reliably: on 2026-12-17 it refused one of four unscoped calls a fleet's subagents made.
+`hooks/pattern-kill-guard.sh` refuses `pkill`, `killall` and `pgrep`-fed kills whose pattern names neither this worktree
+nor its absolute path. That covers a port or scratch-name pattern too, and a process started by a relative path carries
+neither, so the pid or group is the working route.
 
 ## A write-capable delegation that dies mid-task leaves an unknown tree
 
